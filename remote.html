@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#1b1240">
+<title>คาราโอเกะ - ขอเพลง</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f0c1d;color:#fff;font-family:"Sarabun","Noto Sans Thai",Tahoma,sans-serif;font-size:16px}
+header{position:sticky;top:0;z-index:5;background:#1b1240;padding:10px 14px;display:flex;align-items:center;justify-content:space-between}
+header b{font-size:19px}
+#conn{font-size:13px;color:#aaa}#conn.ok{color:#6f6}#conn.bad{color:#f88}
+main{padding:12px 14px 80px;max-width:560px;margin:0 auto}
+.card{background:#1d1833;border-radius:14px;padding:12px;margin-bottom:14px}
+.lbl{font-size:13px;color:#b9b2e6;margin-bottom:6px}
+input[type=text]{width:100%;font-size:17px;padding:11px 12px;border-radius:10px;border:1px solid #3d3566;background:#0f0c1d;color:#fff;font-family:inherit}
+button{font-family:inherit;font-size:15px;border:0;border-radius:10px;padding:10px 12px;background:#3d3566;color:#fff;cursor:pointer}
+button.pri{background:#ffd36b;color:#000;font-weight:700}
+button:active{opacity:.7}
+.row{display:flex;gap:8px;align-items:center}
+.row input{flex:1}
+#now{display:flex;gap:10px;align-items:center}
+#now img{width:96px;height:54px;object-fit:cover;border-radius:6px;background:#000}
+#now .t{font-weight:700;line-height:1.3}
+#now .s{color:#ffd36b;font-size:14px}
+.ctl{display:flex;gap:8px;margin-top:10px}.ctl button{flex:1}
+.item{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #2b2550}
+.item:last-child{border:0}
+.item img{width:80px;height:45px;object-fit:cover;border-radius:6px;background:#000;flex:none}
+.item .info{flex:1;min-width:0}
+.item .t{font-size:14px;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.item .s{font-size:12px;color:#9ff}
+.item .n{color:#ffd36b;font-weight:700;width:20px;text-align:center;flex:none}
+.item .btns{display:flex;gap:4px;flex:none}
+.item .btns button{padding:7px 9px;font-size:14px}
+.muted{color:#8a83b3;font-size:13px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#ffd36b;color:#000;padding:10px 18px;border-radius:24px;font-weight:700;opacity:0;transition:opacity .3s;max-width:90%;text-align:center;z-index:9}
+.check{display:flex;align-items:center;gap:6px;font-size:13px;color:#b9b2e6;margin-top:8px}
+#noroom{text-align:center;padding:60px 20px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header><b>🎤 ขอเพลง</b><span id="conn">กำลังเชื่อมต่อ...</span></header>
+
+<div id="noroom" class="hide">
+  <h2>สแกน QR จากหน้าจอทีวีก่อนนะครับ</h2>
+  <p class="muted">เปิดหน้าทีวีแล้วใช้กล้องมือถือสแกน QR ที่มุมขวา</p>
+</div>
+
+<main id="main">
+  <div class="card">
+    <div class="lbl">ชื่อคนร้อง</div>
+    <input type="text" id="name" placeholder="เช่น พี่เอ็ม" maxlength="30">
+  </div>
+
+  <div class="card" id="nowcard">
+    <div class="lbl">กำลังร้อง</div>
+    <div id="now"><span class="muted">ยังไม่มีเพลง</span></div>
+    <div class="ctl">
+      <button id="bPause">⏯ พัก/เล่นต่อ</button>
+      <button id="bRestart">↺ ร้องใหม่</button>
+      <button id="bSkip" class="pri">⏭ ข้าม</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="lbl" id="searchLbl">ค้นเพลง</div>
+    <div class="row">
+      <input type="text" id="q" placeholder="ชื่อเพลง หรือวางลิงก์ YouTube" enterkeyhint="search">
+      <button class="pri" id="bGo">ค้นหา</button>
+    </div>
+    <label class="check" id="karaWrap"><input type="checkbox" id="kara" checked> เติมคำว่า "คาราโอเกะ" ตอนค้น</label>
+    <div id="howto" class="muted hide" style="margin-top:8px"></div>
+    <div id="results"></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div class="lbl" style="margin:0">คิวเพลง <span id="qcount"></span></div>
+    </div>
+    <div id="queue"><span class="muted">ยังไม่มีเพลงในคิว</span></div>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script src="config.js"></script>
+<script src="mqtt.min.js"></script>
+<script>
+(function(){
+var CFG=window.KARAOKE_CONFIG||{};
+var qs=new URLSearchParams(location.search);
+var room=qs.get('room');
+var BROKER=qs.get('broker')||CFG.BROKER;
+var KEY=CFG.YT_API_KEY||'';
+function $(id){return document.getElementById(id)}
+function rand(n){var c='abcdefghjkmnpqrstuvwxyz23456789',s='';for(var i=0;i<n;i++)s+=c[Math.floor(Math.random()*c.length)];return s}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function thumb(v){return 'https://i.ytimg.com/vi/'+v+'/mqdefault.jpg'}
+var tt;function toast(m){var t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(function(){t.style.opacity=0},2500)}
+
+if(!room){$('main').classList.add('hide');$('noroom').classList.remove('hide');$('conn').textContent='';return}
+var TOP='emk-karaoke/v1/'+room+'/';
+
+// ชื่อคนร้อง จำไว้ในมือถือ
+$('name').value=localStorage.getItem('k_name')||'';
+$('name').oninput=function(){localStorage.setItem('k_name',this.value.trim())};
+
+// โหมดค้นหา: มีคีย์ = YouTube API, ไม่มีคีย์ = ค้นผ่านเว็บกระจก YouTube ฟรี (Piped)
+$('howto').innerHTML='ถ้าค้นไม่เจอ วางลิงก์ YouTube ในช่องเดียวกันแล้วกด <b>เพิ่ม</b> ได้เลย';
+$('howto').classList.remove('hide');
+function setGoLabel(){$('bGo').textContent=parseId($('q').value)?'เพิ่ม':'ค้นหา'}
+$('q').oninput=setGoLabel;setGoLabel();
+
+// ---------- MQTT ----------
+var state={now:null,queue:[]},tvOnline=null,connected=false;
+var client=mqtt.connect(BROKER,{clientId:'ph-'+rand(8),keepalive:30,reconnectPeriod:3000});
+client.on('connect',function(){connected=true;client.subscribe([TOP+'state',TOP+'tv'],{qos:1});updConn()});
+client.on('close',function(){connected=false;updConn()});
+client.on('offline',function(){connected=false;updConn()});
+client.on('message',function(t,m){
+  var s=m.toString();
+  if(t===TOP+'tv'){tvOnline=s==='1';updConn();return}
+  try{state=JSON.parse(s)}catch(e){return}
+  render();
+});
+function updConn(){
+  var c=$('conn');
+  if(!connected){c.className='bad';c.textContent='○ กำลังเชื่อมต่อ...';return}
+  if(tvOnline===false){c.className='bad';c.textContent='● ทีวียังไม่ได้เปิดหน้าคาราโอเกะ';return}
+  c.className='ok';c.textContent='● เชื่อมกับทีวีแล้ว';
+}
+function send(cmd){
+  if(!connected){toast('ยังเชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง');return false}
+  cmd.cid=rand(10);client.publish(TOP+'cmd',JSON.stringify(cmd),{qos:1});return true;
+}
+
+// ---------- เพิ่มเพลง ----------
+function parseId(s){
+  s=(s||'').trim();
+  var m=s.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  if(m)return m[1];
+  if(/^[A-Za-z0-9_-]{11}$/.test(s)&&/[0-9_-]/.test(s))return s;
+  return null;
+}
+function add(v,title){
+  var singer=$('name').value.trim();
+  if(!singer){toast('ใส่ชื่อคนร้องก่อนนะครับ');$('name').focus();return}
+  if(send({type:'add',v:v,title:title||'',singer:singer})){
+    toast('เข้าคิวแล้ว: '+(title||'เพลงจากลิงก์'));
+  }
+}
+function getTitle(v,cb){
+  var u='https://www.youtube.com/watch?v='+v;
+  fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent(u)).then(function(r){return r.json()})
+  .then(function(j){cb(j.title||'')})
+  .catch(function(){
+    fetch('https://noembed.com/embed?url='+encodeURIComponent(u)).then(function(r){return r.json()})
+    .then(function(j){cb(j.title||'')}).catch(function(){cb('')});
+  });
+}
+function go(){
+  var text=$('q').value.trim();if(!text)return;
+  var v=parseId(text);
+  if(v){
+    $('bGo').disabled=true;
+    getTitle(v,function(t){$('bGo').disabled=false;add(v,t);$('q').value='';setGoLabel()});
+    return;
+  }
+  search(text+($('kara').checked?' คาราโอเกะ':''));
+}
+$('bGo').onclick=go;
+$('q').onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();go()}};
+
+var results=[];
+var PIPED=['api.piped.private.coffee','pipedapi.ducks.party','pipedapi.kavin.rocks','pipedapi.adminforge.de'];
+function getJSON(u,ms){
+  var c=window.AbortController?new AbortController():null;
+  var t=setTimeout(function(){if(c)c.abort()},ms||8000);
+  return fetch(u,c?{signal:c.signal}:{}).then(function(r){clearTimeout(t);if(!r.ok)throw new Error('http '+r.status);return r.json()});
+}
+function searchKey(q){
+  return getJSON('https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=15&q='+encodeURIComponent(q)+'&key='+encodeURIComponent(KEY))
+  .then(function(j){
+    if(j.error)throw new Error(j.error.message);
+    return (j.items||[]).map(function(it){var d=document.createElement('textarea');d.innerHTML=it.snippet.title;return{v:it.id.videoId,title:d.value,ch:it.snippet.channelTitle}});
+  });
+}
+function searchPiped(q){
+  // เริ่มจากตัวที่ใช้ได้ล่าสุด แล้วไล่ตัวอื่นต่อ
+  var last=localStorage.getItem('k_piped'),list=PIPED.slice();
+  if(last&&list.indexOf(last)>0){list.splice(list.indexOf(last),1);list.unshift(last)}
+  function tryAt(i){
+    if(i>=list.length)return Promise.reject(new Error('all'));
+    return getJSON('https://'+list[i]+'/search?filter=videos&q='+encodeURIComponent(q),8000).then(function(j){
+      var out=(j.items||[]).filter(function(it){return it.url&&it.type==='stream'}).map(function(it){
+        var m=it.url.match(/v=([A-Za-z0-9_-]{11})/);return m?{v:m[1],title:it.title,ch:it.uploaderName||'',dur:it.duration}:null}).filter(Boolean);
+      localStorage.setItem('k_piped',list[i]);return out;
+    }).catch(function(){return tryAt(i+1)});
+  }
+  return tryAt(0);
+}
+function fmtDur(s){if(!s||s<0)return'';var m=Math.floor(s/60),x=s%60;return m+':'+(x<10?'0':'')+x}
+function search(q){
+  $('results').innerHTML='<p class="muted">กำลังค้น...</p>';
+  (KEY?searchKey(q):searchPiped(q)).then(function(list){
+    results=list.slice(0,15);
+    if(!results.length){$('results').innerHTML='<p class="muted">ไม่เจอเพลง ลองคำอื่นนะครับ</p>';return}
+    $('results').innerHTML=results.map(function(r,i){
+      return '<div class="item"><img src="'+thumb(r.v)+'" loading="lazy"><div class="info"><div class="t">'+esc(r.title)+'</div><div class="s">'+esc(r.ch)+(r.dur?' · '+fmtDur(r.dur):'')+'</div></div><div class="btns"><button class="pri" data-r="'+i+'">+ คิว</button></div></div>';
+    }).join('');
+  }).catch(function(){
+    $('results').innerHTML='<p class="muted">ตัวค้นเพลงฟรีไม่ตอบตอนนี้ — <a href="https://www.youtube.com/results?search_query='+encodeURIComponent(q)+'" target="_blank" style="color:#ffd36b">เปิดค้นใน YouTube</a> แล้วคัดลอกลิงก์มาวางแทนได้ครับ</p>';
+  });
+}
+$('results').onclick=function(e){var b=e.target.closest('button');if(!b)return;var r=results[+b.getAttribute('data-r')];if(r)add(r.v,r.title)};
+
+// ---------- ปุ่มควบคุม ----------
+$('bSkip').onclick=function(){if(state.now&&confirm('ข้ามเพลงนี้?'))send({type:'skip'})};
+$('bPause').onclick=function(){send({type:'pause'})};
+$('bRestart').onclick=function(){send({type:'restart'})};
+$('queue').onclick=function(e){
+  var b=e.target.closest('button');if(!b)return;
+  var id=b.getAttribute('data-id'),a=b.getAttribute('data-a');
+  if(a==='del'){send({type:'remove',id:id})}
+  else if(a==='now'){send({type:'playnow',id:id})}
+  else send({type:'move',id:id,dir:a});
+};
+
+function render(){
+  var n=state.now;
+  $('now').innerHTML=n?'<img src="'+thumb(n.v)+'"><div><div class="t">'+esc(n.title||'กำลังโหลดชื่อเพลง...')+'</div><div class="s">🎤 '+esc(n.singer||'')+(state.paused?' · พักอยู่':'')+'</div></div>':'<span class="muted">ยังไม่มีเพลง</span>';
+  var q=state.queue||[];
+  $('qcount').textContent=q.length?'('+q.length+' เพลง)':'';
+  if(!q.length){$('queue').innerHTML='<span class="muted">ยังไม่มีเพลงในคิว</span>';return}
+  $('queue').innerHTML=q.map(function(it,i){
+    return '<div class="item"><span class="n">'+(i+1)+'</span><div class="info"><div class="t">'+esc(it.title||'เพลงจากลิงก์')+'</div><div class="s">🎤 '+esc(it.singer)+'</div></div><div class="btns">'+
+      (i>0?'<button data-id="'+it.id+'" data-a="up">⬆</button>':'')+
+      (i<q.length-1?'<button data-id="'+it.id+'" data-a="down">⬇</button>':'')+
+      '<button data-id="'+it.id+'" data-a="now" title="ร้องเลย">▶</button>'+
+      '<button data-id="'+it.id+'" data-a="del" title="ลบ">✕</button></div></div>';
+  }).join('');
+}
+})();
+</script>
+</body>
+</html>

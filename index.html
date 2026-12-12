@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>คาราโอเกะ - หน้าจอทีวี</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabun","Noto Sans Thai",Tahoma,sans-serif;overflow:hidden}
+#wrap{display:flex;height:100vh}
+#stage{flex:1;position:relative;background:#000}
+#player,#player iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
+#side{width:27vw;min-width:280px;background:linear-gradient(180deg,#1b1240,#0b0b14);padding:2vh 1.4vw;display:flex;flex-direction:column}
+#side h1{font-size:2.6vh;margin:0 0 1vh}
+#qr{background:#fff;border-radius:12px;padding:8px;width:100%;max-width:22vh;align-self:center}
+#qr svg{display:block;width:100%;height:auto}
+.hint{text-align:center;color:#c9c3ff;font-size:1.9vh;margin:1vh 0 2vh}
+#qhead{font-size:2.2vh;color:#ffd36b;margin:0 0 1vh;border-top:1px solid #333;padding-top:1.5vh}
+#qlist{list-style:none;margin:0;padding:0;flex:1;overflow:hidden}
+#qlist li{display:flex;gap:.8vw;align-items:center;padding:.8vh 0;border-bottom:1px solid #222}
+#qlist .n{background:#ffd36b;color:#000;border-radius:50%;min-width:3.2vh;height:3.2vh;line-height:3.2vh;text-align:center;font-weight:700;font-size:1.8vh}
+#qlist .t{font-size:1.9vh;line-height:1.25;overflow:hidden;max-height:4.8vh}
+#qlist .s{font-size:1.6vh;color:#9ff}
+#more{color:#aaa;font-size:1.8vh;margin-top:1vh}
+#conn{font-size:1.5vh;color:#888;margin-top:1vh}
+#conn.ok{color:#6f6}
+#idle{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#3b1d7a,#0b0b14 70%);text-align:center}
+#idle h2{font-size:6vh;margin:0 0 2vh}
+#idle p{font-size:3vh;color:#ddd;margin:0}
+#idleqr{background:#fff;border-radius:16px;padding:12px;width:34vh;margin:3vh 0}
+#idleqr svg{display:block;width:100%;height:auto}
+#nowbar{position:absolute;top:2vh;left:2vh;right:2vh;background:rgba(0,0,0,.72);border-left:6px solid #ffd36b;border-radius:10px;padding:1.4vh 2vh;font-size:3vh;transition:opacity .8s;pointer-events:none}
+#nowbar .s{color:#ffd36b;font-weight:700}
+#toast{position:absolute;bottom:4vh;left:50%;transform:translateX(-50%);background:#ffd36b;color:#000;font-size:2.6vh;padding:1.2vh 3vh;border-radius:30px;opacity:0;transition:opacity .4s;max-width:80%;text-align:center}
+#start{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(5,5,15,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9}
+#start button{font-size:4.5vh;padding:2.5vh 6vh;border-radius:60px;border:0;background:#ffd36b;color:#000;font-weight:700;cursor:pointer}
+#start button:focus{outline:6px solid #fff}
+#start p{font-size:2.6vh;color:#ccc;margin-top:3vh;text-align:center}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <div id="player"></div>
+    <div id="idle">
+      <h2>🎤 คาราโอเกะ</h2>
+      <p>สแกน QR ด้วยมือถือ แล้วเลือกเพลงได้เลย</p>
+      <div id="idleqr"></div>
+      <p id="idlemsg">ยังไม่มีเพลงในคิว</p>
+    </div>
+    <div id="nowbar" class="hide"></div>
+    <div id="toast"></div>
+  </div>
+  <div id="side">
+    <h1>🎤 ขอเพลงได้เลย</h1>
+    <div id="qr"></div>
+    <div class="hint">สแกนด้วยกล้องมือถือ</div>
+    <div id="qhead">คิวถัดไป</div>
+    <ul id="qlist"></ul>
+    <div id="more"></div>
+    <div id="conn">กำลังเชื่อมต่อ...</div>
+  </div>
+</div>
+<div id="start">
+  <button id="startBtn" autofocus>▶ เริ่มคาราโอเกะ</button>
+  <p>กดปุ่ม OK บนรีโมททีวี 1 ครั้ง<br>(ทีวีต้องให้กดก่อน จึงจะเล่นเสียงอัตโนมัติได้)</p>
+</div>
+
+<script src="config.js"></script>
+<script src="mqtt.min.js"></script>
+<script src="qrcode.js"></script>
+<script>
+(function(){
+var CFG = window.KARAOKE_CONFIG || {};
+var qs = new URLSearchParams(location.search);
+var BROKER = qs.get('broker') || CFG.BROKER;
+function rand(n){var c='abcdefghjkmnpqrstuvwxyz23456789',s='';for(var i=0;i<n;i++)s+=c[Math.floor(Math.random()*c.length)];return s}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function $(id){return document.getElementById(id)}
+
+// ห้อง (คงที่ในทีวีเครื่องนี้ QR จึงไม่เปลี่ยน)
+var room = localStorage.getItem('k_room');
+if(!room){room=rand(8);localStorage.setItem('k_room',room)}
+var TOP = 'emk-karaoke/v1/'+room+'/';
+
+// ลิงก์สำหรับมือถือ + QR
+var remote = new URL('remote.html', location.href);
+remote.search = '?room='+room + (qs.get('broker') ? '&broker='+encodeURIComponent(qs.get('broker')) : '');
+function qrSvg(text){var q=qrcode(0,'M');q.addData(text);q.make();return q.createSvgTag(6,2)}
+$('qr').innerHTML = qrSvg(remote.href);
+$('idleqr').innerHTML = qrSvg(remote.href);
+
+// สถานะคิว (เก็บในทีวี ปิดเปิดใหม่คิวไม่หาย)
+var state;
+try{state=JSON.parse(localStorage.getItem('k_state'))}catch(e){}
+if(!state||!state.queue)state={now:null,queue:[],paused:false};
+function save(){localStorage.setItem('k_state',JSON.stringify(state))}
+
+// ---------- ส่งข้อความ (MQTT) ----------
+var client = mqtt.connect(BROKER,{clientId:'tv-'+room+'-'+rand(4),keepalive:30,reconnectPeriod:3000,
+  will:{topic:TOP+'tv',payload:'0',retain:true,qos:1}});
+client.on('connect',function(){
+  setConn(true);
+  client.subscribe(TOP+'cmd',{qos:1});
+  client.publish(TOP+'tv','1',{retain:true,qos:1});
+  publish();
+});
+client.on('close',function(){setConn(false)});
+client.on('offline',function(){setConn(false)});
+client.on('message',function(t,m){var c;try{c=JSON.parse(m.toString())}catch(e){return}handle(c)});
+function setConn(ok){var el=$('conn');el.className=ok?'ok':'';el.textContent=ok?'● เชื่อมต่อแล้ว (ห้อง '+room+')':'○ กำลังเชื่อมต่อ...'}
+function publish(){
+  save();render();
+  if(client.connected)client.publish(TOP+'state',JSON.stringify({now:state.now,queue:state.queue,paused:state.paused,ts:Date.now()}),{retain:true,qos:1});
+}
+
+var seen={};
+function handle(c){
+  if(!c||!c.type)return;
+  if(c.cid){if(seen[c.cid])return;seen[c.cid]=1}
+  var q=state.queue,i=idx(c.id);
+  switch(c.type){
+    case 'add':
+      if(!c.v)return;
+      q.push({id:rand(8),v:c.v,title:c.title||'',singer:c.singer||'',at:Date.now()});
+      toast('➕ '+(c.singer||'มีคน')+' ขอเพลง '+(c.title||''));
+      if(!state.now&&started){playNext();return}
+      break;
+    case 'remove': if(i>=0)q.splice(i,1); break;
+    case 'move':
+      if(i<0)break;
+      var j=c.dir==='top'?0:i+(c.dir==='up'?-1:1);
+      if(j<0||j>=q.length)break;
+      var it=q.splice(i,1)[0];q.splice(j,0,it);break;
+    case 'playnow':
+      if(i<0)break;
+      q.unshift(q.splice(i,1)[0]);playNext();return;
+    case 'skip': playNext();return;
+    case 'pause':
+      if(!player||!state.now)break;
+      if(state.paused){player.playVideo();state.paused=false}else{player.pauseVideo();state.paused=true}
+      break;
+    case 'restart': if(player&&state.now){player.seekTo(0,true);player.playVideo()} break;
+    case 'clear': state.queue=[]; break;
+    case 'ping': break;
+  }
+  publish();
+}
+function idx(id){for(var i=0;i<state.queue.length;i++)if(state.queue[i].id===id)return i;return -1}
+
+// ---------- ตัวเล่น YouTube ----------
+var player=null,ytReady=false,started=false;
+window.onYouTubeIframeAPIReady=function(){
+  player=new YT.Player('player',{width:'100%',height:'100%',
+    playerVars:{autoplay:1,rel:0,playsinline:1,modestbranding:1,controls:1,iv_load_policy:3},
+    events:{onReady:function(){ytReady=true;if(started)loadNow()},onStateChange:onState,onError:onErr}});
+};
+var tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';
+tag.onerror=function(){$('idlemsg').textContent='โหลดตัวเล่น YouTube ไม่ได้ — เช็คอินเทอร์เน็ตของทีวี'};
+document.head.appendChild(tag);
+
+function playNext(){
+  state.now=state.queue.shift()||null;state.paused=false;
+  publish();loadNow();
+}
+function loadNow(){
+  if(!ytReady)return;
+  if(!state.now){try{player.stopVideo()}catch(e){}return}
+  player.loadVideoById(state.now.v);
+  showNow();
+}
+function onState(e){
+  if(e.data===YT.PlayerState.ENDED){playNext();return}
+  if(e.data===YT.PlayerState.PLAYING){
+    var ch=false;
+    if(state.paused){state.paused=false;ch=true}
+    try{var d=player.getVideoData();if(state.now&&d&&d.title&&!state.now.title){state.now.title=d.title;ch=true;showNow()}}catch(x){}
+    if(ch)publish();
+  }
+  if(e.data===YT.PlayerState.PAUSED&&!state.paused){state.paused=true;publish()}
+}
+function onErr(e){
+  toast('เพลงนี้เจ้าของคลิปไม่ให้เปิดนอก YouTube — ข้ามให้แล้ว');
+  setTimeout(playNext,2500);
+}
+
+// ---------- หน้าจอ ----------
+var nowTimer;
+function showNow(){
+  var n=state.now;if(!n)return;
+  var b=$('nowbar');
+  b.innerHTML='🎤 <span class="s">'+esc(n.singer||'ไม่ระบุชื่อ')+'</span> · '+esc(n.title||'กำลังโหลดเพลง...');
+  b.classList.remove('hide');b.style.opacity=1;
+  clearTimeout(nowTimer);nowTimer=setTimeout(function(){b.style.opacity=0},9000);
+}
+function render(){
+  $('idle').classList.toggle('hide',!!state.now);
+  $('idlemsg').textContent=state.queue.length?'มี '+state.queue.length+' เพลงรอในคิว':'ยังไม่มีเพลงในคิว';
+  var h='',q=state.queue,max=7;
+  for(var i=0;i<q.length&&i<max;i++){
+    h+='<li><span class="n">'+(i+1)+'</span><div><div class="t">'+esc(q[i].title||'เพลงจากลิงก์')+'</div><div class="s">'+esc(q[i].singer||'')+'</div></div></li>';
+  }
+  if(!q.length)h='<li style="color:#888;border:0">— ว่าง —</li>';
+  $('qlist').innerHTML=h;
+  $('more').textContent=q.length>max?'และอีก '+(q.length-max)+' เพลง':'';
+}
+var tt;
+function toast(msg){var t=$('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(function(){t.style.opacity=0},3500)}
+
+$('startBtn').onclick=function(){
+  started=true;$('start').classList.add('hide');
+  try{var fs=document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();if(fs&&fs.catch)fs.catch(function(){})}catch(x){}
+  if(state.now)loadNow();else if(state.queue.length)playNext();
+};
+$('startBtn').focus();
+render();
+})();
+</script>
+</body>
+</html>
