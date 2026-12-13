@@ -65,7 +65,27 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 <div id="start">
   <button id="startBtn" autofocus>▶ เริ่มคาราโอเกะ</button>
   <p>กดปุ่ม OK บนรีโมททีวี 1 ครั้ง<br>(ทีวีต้องให้กดก่อน จึงจะเล่นเสียงอัตโนมัติได้)</p>
+  <p id="err" style="color:#ff8a8a"></p>
 </div>
+<script>
+// ปุ่มเริ่ม: ผูกไว้ก่อนสคริปต์อื่น เพื่อให้กดได้เสมอแม้ทีวีรุ่นเก่า
+(function(){
+  var b=document.getElementById('startBtn'),done=false;
+  function go(){
+    if(done)return;done=true;
+    document.getElementById('start').style.display='none';
+    window.__kStarted=true;
+    try{var el=document.documentElement,f=el.requestFullscreen||el.webkitRequestFullscreen;if(f){var r=f.call(el);if(r&&r.catch)r.catch(function(){})}}catch(x){}
+    if(typeof window.__kOnStart==='function'){try{window.__kOnStart()}catch(x){}}
+  }
+  b.onclick=go;
+  b.addEventListener('mouseup',go);
+  b.addEventListener('touchend',go);
+  document.addEventListener('keydown',function(e){var k=e.keyCode||e.which;if(k===13||k===32)go()});
+  try{b.focus()}catch(x){}
+  window.onerror=function(m){var e=document.getElementById('err');if(e)e.textContent='ข้อผิดพลาด: '+m;};
+})();
+</script>
 
 <script src="config.js"></script>
 <script src="mqtt.min.js"></script>
@@ -73,7 +93,8 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 <script>
 (function(){
 var CFG = window.KARAOKE_CONFIG || {};
-var qs = new URLSearchParams(location.search);
+function qget(k){var m=location.search.match(new RegExp('[?&]'+k+'=([^&#]*)'));return m?decodeURIComponent(m[1].replace(/\+/g,' ')):null}
+var qs = {get:qget};
 var BROKER = qs.get('broker') || CFG.BROKER;
 function rand(n){var c='abcdefghjkmnpqrstuvwxyz23456789',s='';for(var i=0;i<n;i++)s+=c[Math.floor(Math.random()*c.length)];return s}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -85,8 +106,9 @@ if(!room){room=rand(8);localStorage.setItem('k_room',room)}
 var TOP = 'emk-karaoke/v1/'+room+'/';
 
 // ลิงก์สำหรับมือถือ + QR
-var remote = new URL('remote.html', location.href);
-remote.search = '?room='+room + (qs.get('broker') ? '&broker='+encodeURIComponent(qs.get('broker')) : '');
+var base = location.href.split('#')[0].split('?')[0];
+base = base.substring(0, base.lastIndexOf('/')+1);
+var remote = {href: base+'remote.html?room='+room + (qs.get('broker') ? '&broker='+encodeURIComponent(qs.get('broker')) : '')};
 function qrSvg(text){var q=qrcode(0,'M');q.addData(text);q.make();return q.createSvgTag(6,2)}
 $('qr').innerHTML = qrSvg(remote.href);
 $('idleqr').innerHTML = qrSvg(remote.href);
@@ -98,7 +120,9 @@ if(!state||!state.queue)state={now:null,queue:[],paused:false};
 function save(){localStorage.setItem('k_state',JSON.stringify(state))}
 
 // ---------- ส่งข้อความ (MQTT) ----------
-var client = mqtt.connect(BROKER,{clientId:'tv-'+room+'-'+rand(4),keepalive:30,reconnectPeriod:3000,
+var client;
+if(!window.mqtt){client={connected:false,on:function(){},publish:function(){},subscribe:function(){}};setTimeout(function(){$('conn').textContent='เชื่อมต่อไม่ได้ (เบราว์เซอร์ทีวีโหลดตัวเชื่อมต่อไม่ได้)'},0)}
+else client = mqtt.connect(BROKER,{clientId:'tv-'+room+'-'+rand(4),keepalive:30,reconnectPeriod:3000,
   will:{topic:TOP+'tv',payload:'0',retain:true,qos:1}});
 client.on('connect',function(){
   setConn(true);
@@ -208,12 +232,11 @@ function render(){
 var tt;
 function toast(msg){var t=$('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(function(){t.style.opacity=0},3500)}
 
-$('startBtn').onclick=function(){
-  started=true;$('start').classList.add('hide');
-  try{var fs=document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();if(fs&&fs.catch)fs.catch(function(){})}catch(x){}
+window.__kOnStart=function(){
+  started=true;
   if(state.now)loadNow();else if(state.queue.length)playNext();
 };
-$('startBtn').focus();
+if(window.__kStarted)window.__kOnStart();
 render();
 })();
 </script>
