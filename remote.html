@@ -144,10 +144,10 @@ function parseId(s){
   if(/^[A-Za-z0-9_-]{11}$/.test(s)&&/[0-9_-]/.test(s))return s;
   return null;
 }
-function add(v,title){
+function add(v,title,dur){
   var singer=$('name').value.trim();
   if(!singer){toast('ใส่ชื่อคนร้องก่อนนะครับ');$('name').focus();return}
-  if(send({type:'add',v:v,title:title||'',singer:singer})){
+  if(send({type:'add',v:v,title:title||'',singer:singer,dur:dur||0})){
     toast('เข้าคิวแล้ว: '+(title||'เพลงจากลิงก์'));
   }
 }
@@ -214,7 +214,7 @@ function search(q){
     $('results').innerHTML='<p class="muted">ตัวค้นเพลงฟรีไม่ตอบตอนนี้ — <a href="https://www.youtube.com/results?search_query='+encodeURIComponent(q)+'" target="_blank" style="color:#ffd36b">เปิดค้นใน YouTube</a> แล้วคัดลอกลิงก์มาวางแทนได้ครับ</p>';
   });
 }
-$('results').onclick=function(e){var b=e.target.closest('button');if(!b)return;var r=results[+b.getAttribute('data-r')];if(r)add(r.v,r.title)};
+$('results').onclick=function(e){var b=e.target.closest('button');if(!b)return;var r=results[+b.getAttribute('data-r')];if(r)add(r.v,r.title,r.dur)};
 
 // ---------- ปุ่มควบคุม ----------
 $('bSkip').onclick=function(){if(state.now&&confirm('ข้ามเพลงนี้?'))send({type:'skip'})};

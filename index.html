@@ -60,6 +60,7 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
     <ul id="qlist"></ul>
     <div id="more"></div>
     <div id="conn">กำลังเชื่อมต่อ...</div>
+    <div id="diag" style="font-size:1.5vh;color:#fc6;margin-top:.5vh">YouTube: กำลังโหลด...</div>
   </div>
 </div>
 <div id="start">
@@ -147,7 +148,7 @@ function handle(c){
   switch(c.type){
     case 'add':
       if(!c.v)return;
-      q.push({id:rand(8),v:c.v,title:c.title||'',singer:c.singer||'',at:Date.now()});
+      q.push({id:rand(8),v:c.v,title:c.title||'',singer:c.singer||'',dur:+c.dur||0,at:Date.now()});
       toast('➕ '+(c.singer||'มีคน')+' ขอเพลง '+(c.title||''));
       if(!state.now&&started){playNext();return}
       break;
@@ -174,29 +175,56 @@ function handle(c){
 function idx(id){for(var i=0;i<state.queue.length;i++)if(state.queue[i].id===id)return i;return -1}
 
 // ---------- ตัวเล่น YouTube ----------
-var player=null,ytReady=false,started=false;
+var player=null,ytReady=false,started=false,fallback=false,fbTimer,watchT;
+function diag(m){$('diag').textContent='YouTube: '+m}
 window.onYouTubeIframeAPIReady=function(){
+  diag('โหลดแล้ว กำลังเตรียมตัวเล่น...');
+  try{
   player=new YT.Player('player',{width:'100%',height:'100%',
     playerVars:{autoplay:1,rel:0,playsinline:1,modestbranding:1,controls:1,iv_load_policy:3},
-    events:{onReady:function(){ytReady=true;if(started)loadNow()},onStateChange:onState,onError:onErr}});
+    events:{onReady:function(){if(fallback)return;ytReady=true;diag('พร้อม');if(started)loadNow()},onStateChange:onState,onError:onErr}});
+  }catch(e){useFallback('สร้างตัวเล่นไม่ได้')}
 };
 var tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';
-tag.onerror=function(){$('idlemsg').textContent='โหลดตัวเล่น YouTube ไม่ได้ — เช็คอินเทอร์เน็ตของทีวี'};
+tag.onerror=function(){useFallback('โหลดสคริปต์ไม่ได้')};
 document.head.appendChild(tag);
+// ทีวีรุ่นเก่าบางเครื่องโหลดตัวเล่นแบบควบคุมไม่ขึ้น -> ใช้ตัวเล่นสำรอง (ฝังวิดีโอตรงๆ)
+setTimeout(function(){if(!ytReady&&!fallback)useFallback('ตัวเล่นหลักไม่ตอบ')},12000);
+function useFallback(why){
+  if(fallback)return;fallback=true;ytReady=false;
+  var old=$('player'),d=document.createElement('div');d.id='player';old.parentNode.replaceChild(d,old);player=null;
+  diag('ใช้ตัวเล่นสำรอง ('+why+')');
+  if(started&&state.now)loadNow();
+}
 
 function playNext(){
+  clearTimeout(fbTimer);
   state.now=state.queue.shift()||null;state.paused=false;
   publish();loadNow();
 }
 function loadNow(){
-  if(!ytReady)return;
+  clearTimeout(watchT);
+  if(fallback){
+    clearTimeout(fbTimer);
+    if(!state.now){$('player').innerHTML='';return}
+    $('player').innerHTML='<iframe src="https://www.youtube.com/embed/'+state.now.v+'?autoplay=1&rel=0&playsinline=1&controls=1" allow="autoplay; fullscreen" allowfullscreen></iframe>';
+    showNow();
+    if(state.now.dur>0)fbTimer=setTimeout(playNext,(state.now.dur+4)*1000);
+    else toast('เพลงจบแล้ว กด ⏭ ข้าม บนมือถือเพื่อไปเพลงถัดไป');
+    return;
+  }
+  if(!ytReady){if(state.now)diag('ยังไม่พร้อม รอสักครู่...');return}
   if(!state.now){try{player.stopVideo()}catch(e){}return}
   player.loadVideoById(state.now.v);
   showNow();
+  watchT=setTimeout(function(){
+    var st=-9;try{st=player.getPlayerState()}catch(e){}
+    if(st!==1&&st!==2&&st!==3)diag('เพลงยังไม่เริ่ม (สถานะ '+st+') ลองชี้ที่วิดีโอแล้วกด OK');
+  },10000);
 }
 function onState(e){
   if(e.data===YT.PlayerState.ENDED){playNext();return}
-  if(e.data===YT.PlayerState.PLAYING){
+  if(e.data===YT.PlayerState.PLAYING){clearTimeout(watchT);diag('กำลังเล่น');
     var ch=false;
     if(state.paused){state.paused=false;ch=true}
     try{var d=player.getVideoData();if(state.now&&d&&d.title&&!state.now.title){state.now.title=d.title;ch=true;showNow()}}catch(x){}
@@ -205,7 +233,9 @@ function onState(e){
   if(e.data===YT.PlayerState.PAUSED&&!state.paused){state.paused=true;publish()}
 }
 function onErr(e){
-  toast('เพลงนี้เจ้าของคลิปไม่ให้เปิดนอก YouTube — ข้ามให้แล้ว');
+  var c=e&&e.data;diag('ผิดพลาด รหัส '+c);
+  if(c===101||c===150)toast('เพลงนี้เจ้าของคลิปไม่ให้เปิดนอก YouTube — ข้ามให้แล้ว');
+  else toast('เล่นเพลงนี้ไม่ได้ (รหัส '+c+') — ข้ามให้แล้ว');
   setTimeout(playNext,2500);
 }
 
