@@ -12,13 +12,13 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 #player,#player iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
 #side{width:27vw;min-width:280px;background:linear-gradient(180deg,#1b1240,#0b0b14);padding:2vh 1.4vw;display:flex;flex-direction:column}
 #side h1{font-size:2.6vh;margin:0 0 1vh}
-#qr{background:#fff;border-radius:12px;padding:8px;width:100%;max-width:30vh;align-self:center;cursor:pointer}
+#qr{background:#fff;border-radius:12px;padding:1vh;align-self:center;cursor:pointer;line-height:0}
 #qr:focus{outline:5px solid #ffd36b}
 #bigqr{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(5,5,15,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:8;text-align:center}
-#bigqr .box{background:#fff;border-radius:20px;padding:2vh;width:84vh;max-width:96vw}
-#bigqr .box svg{display:block;width:100%;height:auto}
+#bigqr .box{background:#fff;border-radius:20px;padding:2.5vh;display:inline-block;line-height:0}
+#bigqr .box svg{display:block;width:80vh;height:80vh}
 #bigqr p{font-size:3vh;color:#ffd36b;margin:1.5vh 0 0}
-#qr svg{display:block;width:100%;height:auto}
+#qr svg{display:block;width:26vh;height:26vh}
 .hint{text-align:center;color:#c9c3ff;font-size:1.9vh;margin:1vh 0 2vh}
 #qhead{font-size:2.2vh;color:#ffd36b;margin:0 0 1vh;border-top:1px solid #333;padding-top:1.5vh}
 #qlist{list-style:none;margin:0;padding:0;flex:1;overflow:hidden}
@@ -32,8 +32,8 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 #idle{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#3b1d7a,#0b0b14 70%);text-align:center}
 #idle h2{font-size:4.5vh;margin:0 0 1vh}
 #idle p{font-size:2.8vh;color:#ddd;margin:0}
-#idleqr{background:#fff;border-radius:16px;padding:14px;width:62vh;max-width:90%;margin:2vh 0}
-#idleqr svg{display:block;width:100%;height:auto}
+#idleqr{background:#fff;border-radius:16px;padding:2vh;display:inline-block;line-height:0;margin:2vh 0}
+#idleqr svg{display:block;width:58vh;height:58vh}
 #nowbar{position:absolute;top:2vh;left:2vh;right:2vh;background:rgba(0,0,0,.72);border-left:6px solid #ffd36b;border-radius:10px;padding:1.4vh 2vh;font-size:3vh;transition:opacity .8s;pointer-events:none}
 #nowbar .s{color:#ffd36b;font-weight:700}
 #toast{position:absolute;bottom:4vh;left:50%;transform:translateX(-50%);background:#ffd36b;color:#000;font-size:2.6vh;padding:1.2vh 3vh;border-radius:30px;opacity:0;transition:opacity .4s;max-width:80%;text-align:center}
@@ -123,7 +123,9 @@ var TOP = 'emk-karaoke/v1/'+room+'/';
 var base = location.href.split('#')[0].split('?')[0];
 base = base.substring(0, base.lastIndexOf('/')+1);
 var remote = {href: base+'remote.html?room='+room + (qs.get('broker') ? '&broker='+encodeURIComponent(qs.get('broker')) : '')};
-function qrSvg(text){var q=qrcode(0,'L');q.addData(text);q.make();return q.createSvgTag(6,2)}
+function qrSvg(text){var q=qrcode(0,'L');q.addData(text);q.make();
+  // ตัด width/height ที่ติดมา ให้ CSS เป็นตัวกำหนดขนาด (ทีวี LG รุ่นเก่า)
+  return q.createSvgTag(6,2).replace(/ width="[^"]*"/,'').replace(/ height="[^"]*"/,'').replace('xMinYMin','xMidYMid')}
 $('qr').innerHTML = qrSvg(remote.href);
 $('idleqr').innerHTML = qrSvg(remote.href);
 $('bigqrbox').innerHTML = qrSvg(remote.href);
@@ -155,7 +157,8 @@ if(!window.mqtt){client={connected:false,on:function(){},publish:function(){},su
 else client = mqtt.connect(BROKER,{clientId:'tv-'+room+'-'+rand(4),keepalive:30,reconnectPeriod:3000,
   will:{topic:TOP+'tv',payload:'0',retain:true,qos:1}});
 var nConn=0,nMsg=0,lastEcho=Date.now();
-function diag2(){var d=$('diag2');if(d)d.textContent='เชื่อม '+nConn+' ครั้ง · รับคำสั่ง '+nMsg}
+var BV=(function(){var u=navigator.userAgent,m=u.match(/(Chrome|Chromium)\/(\d+)/)||u.match(/(AppleWebKit)\/(\d+)/);var w=u.match(/Web0S|webOS|Tizen|SMART-TV/i);return (w?w[0]+' ':'')+(m?m[1]+' '+m[2]:'?')})();
+function diag2(){var d=$('diag2');if(d)d.textContent='เชื่อม '+nConn+' ครั้ง · รับคำสั่ง '+nMsg+' · '+BV}
 client.on('connect',function(){
   nConn++;diag2();
   setConn(true);
