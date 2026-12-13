@@ -36,6 +36,8 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 #idleqr svg{display:block;width:58vh;height:58vh}
 #nowbar{position:absolute;top:2vh;left:2vh;right:2vh;background:rgba(0,0,0,.72);border-left:6px solid #ffd36b;border-radius:10px;padding:1.4vh 2vh;font-size:3vh;transition:opacity .8s;pointer-events:none}
 #nowbar .s{color:#ffd36b;font-weight:700}
+#dbg{position:fixed;top:1vh;left:1vh;width:70vw;max-height:72vh;overflow:hidden;background:rgba(0,0,0,.85);color:#fff;font:1.9vh/1.35 Tahoma,sans-serif;padding:1vh 1.4vh;border:2px solid #fc6;border-radius:8px;z-index:20;white-space:pre-wrap;word-break:break-all}
+#dbg b{color:#fc6}
 #toast{position:absolute;bottom:4vh;left:50%;transform:translateX(-50%);background:#ffd36b;color:#000;font-size:2.6vh;padding:1.2vh 3vh;border-radius:30px;opacity:0;transition:opacity .4s;max-width:80%;text-align:center}
 #start{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(5,5,15,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9}
 #start button{font-size:4.5vh;padding:2.5vh 6vh;border-radius:60px;border:0;background:#ffd36b;color:#000;font-weight:700;cursor:pointer}
@@ -45,6 +47,8 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 </style>
 </head>
 <body>
+<div id="dbg"><b>ตรวจปัญหา (ปุ่มสีเหลืองบนรีโมท = ซ่อน/แสดง)</b>
+</div>
 <div id="bigqr" class="hide"><div class="box" id="bigqrbox"></div><p>สแกนด้วยกล้องมือถือ · กด OK หรือกดที่จอเพื่อปิด</p></div>
 <div id="wrap">
   <div id="stage">
@@ -77,6 +81,36 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 </div>
 <script>
 // ปุ่มเริ่ม: ผูกไว้ก่อนสคริปต์อื่น เพื่อให้กดได้เสมอแม้ทีวีรุ่นเก่า
+// ---------- บันทึกตรวจปัญหา: แสดงข้อเท็จจริงจากเบราว์เซอร์ทีวีเอง ----------
+(function(){
+  var t0=Date.now(),lines=[];
+  window.L=function(m){
+    var t=((Date.now()-t0)/1000).toFixed(1);
+    lines.push('['+t+'s] '+m);if(lines.length>22)lines.splice(1,1);
+    var d=document.getElementById('dbg');
+    if(d)d.innerHTML='<b>ตรวจปัญหา (ปุ่มสีเหลืองบนรีโมท = ซ่อน/แสดง)</b>\n'+lines.join('\n').replace(/</g,'&lt;');
+  };
+  window.onerror=function(m,u,l,c){L('JS ERROR: '+m+' @'+String(u||'').split('/').pop()+':'+l+':'+(c||''));
+    var e=document.getElementById('err');if(e)e.textContent='ข้อผิดพลาด: '+m;};
+  var u=navigator.userAgent;
+  L('UA: '+u);
+  function can(code){try{new Function(code);return 'Y'}catch(e){return 'N'}}
+  L('JS: arrow='+can('var f=()=>1')+' let='+can('let a=1')+' class='+can('class A{}')+' async='+can('async function f(){}')+' ?.='+can('var a={};a?.b')+' ??='+can('var a=null??1'));
+  var v=document.createElement('video'),MS=window.MediaSource||window.WebKitMediaSource;
+  function ms(t){try{return MS&&MS.isTypeSupported(t)?'Y':'N'}catch(e){return 'err'}}
+  L('API: Promise='+(window.Promise?'Y':'N')+' fetch='+(window.fetch?'Y':'N')+' customElements='+(window.customElements?'Y':'N')+' Proxy='+(window.Proxy?'Y':'N')+' IntersectionObserver='+(window.IntersectionObserver?'Y':'N'));
+  L('VIDEO: MSE='+(MS?'Y':'N')+' h264='+ms('video/mp4; codecs="avc1.42E01E"')+' vp9='+ms('video/webm; codecs="vp9"')+' mp4tag='+(v.canPlayType?v.canPlayType('video/mp4'):'?'));
+  var im=new Image();im.onload=function(){L('เน็ต: รูปจาก ytimg โหลดได้')};im.onerror=function(){L('เน็ต: รูปจาก ytimg โหลดไม่ได้')};
+  im.src='https://i.ytimg.com/vi/dQw4w9WgXcQ/default.jpg?'+t0;
+  // ข้อความที่ตัวเล่น YouTube (ในกรอบ) ส่งกลับมา: ถ้าไม่มีเลย = สคริปต์ในกรอบไม่ทำงาน
+  var nYT=0,seenEv={};
+  window.addEventListener('message',function(e){
+    if(!/youtube/.test(String(e.origin)))return;nYT++;
+    var ev='?';try{var d=typeof e.data==='string'?JSON.parse(e.data):e.data;ev=d&&d.event||'?';if(ev==='infoDelivery'&&d.info&&d.info.playerState!=null)ev+=' state='+d.info.playerState}catch(x){}
+    if(!seenEv[ev]){seenEv[ev]=1;L('ตัวเล่นตอบกลับ: '+ev+' (ครั้งที่ '+nYT+')')}
+  },false);
+  document.addEventListener('keydown',function(e){var k=e.keyCode||e.which;if(k===405){var d=document.getElementById('dbg');if(d)d.style.display=d.style.display==='none'?'':'none'}});
+})();
 (function(){
   var b=document.getElementById('startBtn'),done=false;
   function go(){
@@ -91,7 +125,6 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
   b.addEventListener('touchend',go);
   document.addEventListener('keydown',function(e){var k=e.keyCode||e.which;if(k===13||k===32)go()});
   try{b.focus()}catch(x){}
-  window.onerror=function(m){var e=document.getElementById('err');if(e)e.textContent='ข้อผิดพลาด: '+m;};
 })();
 </script>
 
@@ -142,7 +175,7 @@ document.addEventListener('keydown',function(e){
   if(!window.__kStarted||Date.now()-(window.__kStartAt||0)<600)return;
   var k=e.keyCode||e.which;
   // OK/Enter หรือปุ่มสีบนรีโมท (แดง เขียว เหลือง น้ำเงิน) = เปิด/ปิด QR ใหญ่
-  if(k===13||k===32||(k>=403&&k<=406)){bigQR($('bigqr').className.indexOf('hide')>=0,60);if(e.preventDefault)e.preventDefault()}
+  if(k===13||k===32||k===403||k===404||k===406){bigQR($('bigqr').className.indexOf('hide')>=0,60);if(e.preventDefault)e.preventDefault()}
 });
 
 // สถานะคิว (เก็บในทีวี ปิดเปิดใหม่คิวไม่หาย)
@@ -188,6 +221,7 @@ function handle(c){
   var q=state.queue,i=idx(c.id);
   switch(c.type){
     case 'add':
+      L('ได้รับเพลงจากมือถือ: '+c.v);
       if(!c.v)return;
       q.push({id:rand(8),v:c.v,title:c.title||'',singer:c.singer||'',dur:+c.dur||0,at:Date.now()});
       toast('➕ '+(c.singer||'มีคน')+' ขอเพลง '+(c.title||''));
@@ -220,18 +254,26 @@ function idx(id){for(var i=0;i<state.queue.length;i++)if(state.queue[i].id===id)
 var player=null,ytReady=false,started=false,fallback=false,fbTimer,watchT;
 function diag(m){$('diag').textContent='YouTube: '+m}
 window.onYouTubeIframeAPIReady=function(){
+  L('onYouTubeIframeAPIReady ทำงาน (YT.Player='+(window.YT&&YT.Player?'มี':'ไม่มี')+')');
   diag('โหลดแล้ว กำลังเตรียมตัวเล่น...');
   try{
   player=new YT.Player('player',{width:'100%',height:'100%',
     playerVars:{autoplay:1,rel:0,playsinline:1,modestbranding:1,controls:1,iv_load_policy:3},
-    events:{onReady:function(){if(fallback)return;ytReady=true;diag('พร้อม');if(started)loadNow()},onStateChange:onState,onError:onErr}});
-  }catch(e){useFallback('สร้างตัวเล่นไม่ได้')}
+    events:{onReady:function(){L('ตัวเล่นหลัก onReady');if(fallback)return;ytReady=true;diag('พร้อม');if(started)loadNow()},onStateChange:onState,onError:onErr}});
+  watchFrame('ตัวเล่นหลัก');
+  }catch(e){L('สร้างตัวเล่นพัง: '+e.message);useFallback('สร้างตัวเล่นไม่ได้')}
 };
+function watchFrame(name){var f=$('player');if(f&&f.tagName!=='IFRAME')f=f.getElementsByTagName('iframe')[0];
+  if(!f){L(name+': ไม่มีกรอบวิดีโอ');return}
+  L(name+': สร้างกรอบ '+String(f.src).split('?')[0]);
+  f.addEventListener('load',function(){L(name+': กรอบโหลดเสร็จ (onload)');
+    try{f.contentWindow.postMessage('{"event":"listening","id":1}','*')}catch(x){}});}
 var tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';
-tag.onerror=function(){useFallback('โหลดสคริปต์ไม่ได้')};
+tag.onerror=function(){L('iframe_api: โหลดไม่ได้ (onerror)');useFallback('โหลดสคริปต์ไม่ได้')};
+tag.onload=function(){L('iframe_api: โหลดได้ (YT='+(window.YT?'มี':'ไม่มี')+')')};
 document.head.appendChild(tag);
 // ทีวีรุ่นเก่าบางเครื่องโหลดตัวเล่นแบบควบคุมไม่ขึ้น -> ใช้ตัวเล่นสำรอง (ฝังวิดีโอตรงๆ)
-setTimeout(function(){if(!ytReady&&!fallback)useFallback('ตัวเล่นหลักไม่ตอบ')},12000);
+setTimeout(function(){if(!ytReady&&!fallback){L('ครบ 20 วิ ตัวเล่นหลักยังไม่ onReady -> ใช้ตัวสำรอง');useFallback('ตัวเล่นหลักไม่ตอบ')}},20000);
 function useFallback(why){
   if(fallback)return;fallback=true;ytReady=false;
   var old=$('player'),d=document.createElement('div');d.id='player';old.parentNode.replaceChild(d,old);player=null;
@@ -249,7 +291,8 @@ function loadNow(){bigQR(false);
   if(fallback){
     clearTimeout(fbTimer);
     if(!state.now){$('player').innerHTML='';return}
-    $('player').innerHTML='<iframe src="https://www.youtube.com/embed/'+state.now.v+'?autoplay=1&rel=0&playsinline=1&controls=1" allow="autoplay; fullscreen" allowfullscreen></iframe>';
+    $('player').innerHTML='<iframe src="https://www.youtube.com/embed/'+state.now.v+'?autoplay=1&rel=0&playsinline=1&controls=1&enablejsapi=1" allow="autoplay; fullscreen" allowfullscreen></iframe>';
+    L('ตัวสำรอง: เปิดเพลง '+state.now.v);watchFrame('ตัวสำรอง');
     showNow();
     if(state.now.dur>0)fbTimer=setTimeout(playNext,(state.now.dur+4)*1000);
     else toast('เพลงจบแล้ว กด ⏭ ข้าม บนมือถือเพื่อไปเพลงถัดไป');
@@ -257,6 +300,7 @@ function loadNow(){bigQR(false);
   }
   if(!ytReady){if(state.now)diag('ยังไม่พร้อม รอสักครู่...');return}
   if(!state.now){try{player.stopVideo()}catch(e){}return}
+  L('ตัวเล่นหลัก: สั่งเล่น '+state.now.v);
   player.loadVideoById(state.now.v);
   showNow();
   watchT=setTimeout(function(){
@@ -265,6 +309,7 @@ function loadNow(){bigQR(false);
   },10000);
 }
 function onState(e){
+  L('สถานะตัวเล่น: '+e.data);
   if(e.data===YT.PlayerState.ENDED){playNext();return}
   if(e.data===YT.PlayerState.PLAYING){clearTimeout(watchT);diag('กำลังเล่น');
     var ch=false;
@@ -275,7 +320,7 @@ function onState(e){
   if(e.data===YT.PlayerState.PAUSED&&!state.paused){state.paused=true;publish()}
 }
 function onErr(e){
-  var c=e&&e.data;diag('ผิดพลาด รหัส '+c);
+  var c=e&&e.data;L('ตัวเล่น onError รหัส '+c);diag('ผิดพลาด รหัส '+c);
   if(c===101||c===150)toast('เพลงนี้เจ้าของคลิปไม่ให้เปิดนอก YouTube — ข้ามให้แล้ว');
   else toast('เล่นเพลงนี้ไม่ได้ (รหัส '+c+') — ข้ามให้แล้ว');
   setTimeout(playNext,2500);
