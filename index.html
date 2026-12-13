@@ -36,7 +36,7 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 #idleqr svg{display:block;width:58vh;height:58vh}
 #nowbar{position:absolute;top:2vh;left:2vh;right:2vh;background:rgba(0,0,0,.72);border-left:6px solid #ffd36b;border-radius:10px;padding:1.4vh 2vh;font-size:3vh;transition:opacity .8s;pointer-events:none}
 #nowbar .s{color:#ffd36b;font-weight:700}
-#dbg{position:fixed;top:1vh;left:1vh;width:70vw;max-height:72vh;overflow:hidden;background:rgba(0,0,0,.85);color:#fff;font:1.9vh/1.35 Tahoma,sans-serif;padding:1vh 1.4vh;border:2px solid #fc6;border-radius:8px;z-index:20;white-space:pre-wrap;word-break:break-all}
+#dbg{position:fixed;top:1vh;left:1vh;width:70vw;max-height:92vh;overflow:hidden;background:rgba(0,0,0,.85);color:#fff;font:1.6vh/1.3 Tahoma,sans-serif;padding:1vh 1.4vh;border:2px solid #fc6;border-radius:8px;z-index:20;white-space:pre-wrap;word-break:break-all}
 #dbg b{color:#fc6}
 #toast{position:absolute;bottom:4vh;left:50%;transform:translateX(-50%);background:#ffd36b;color:#000;font-size:2.6vh;padding:1.2vh 3vh;border-radius:30px;opacity:0;transition:opacity .4s;max-width:80%;text-align:center}
 #start{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(5,5,15,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9}
@@ -86,7 +86,7 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
   var t0=Date.now(),lines=[];
   window.L=function(m){
     var t=((Date.now()-t0)/1000).toFixed(1);
-    lines.push('['+t+'s] '+m);if(lines.length>22)lines.splice(1,1);
+    lines.push('['+t+'s] '+m);if(lines.length>36)lines.splice(1,1);
     var d=document.getElementById('dbg');
     if(d)d.innerHTML='<b>ตรวจปัญหา (ปุ่มสีเหลืองบนรีโมท = ซ่อน/แสดง)</b>\n'+lines.join('\n').replace(/</g,'&lt;');
   };
@@ -109,6 +109,45 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
     var ev='?';try{var d=typeof e.data==='string'?JSON.parse(e.data):e.data;ev=d&&d.event||'?';if(ev==='infoDelivery'&&d.info&&d.info.playerState!=null)ev+=' state='+d.info.playerState}catch(x){}
     if(!seenEv[ev]){seenEv[ev]=1;L('ตัวเล่นตอบกลับ: '+ev+' (ครั้งที่ '+nYT+')')}
   },false);
+
+  // ---------- ทดสอบว่าทีวีเล่นวิดีโอได้เองไหม (ไม่ผ่าน YouTube) ----------
+  window.__kTesting=true;
+  var MSx=window.MediaSource||window.WebKitMediaSource;
+  function box(){var v=document.createElement('video');v.muted=true;v.setAttribute('muted','');
+    v.style.cssText='position:fixed;right:1vh;bottom:1vh;width:16vh;height:9vh;z-index:21;background:#000';
+    document.body.appendChild(v);return v}
+  function watch(name,v,done){var t1=Date.now(),fin=false,iv;
+    function end(ok,why){if(fin)return;fin=true;clearInterval(iv);
+      L('ทดสอบ '+name+': '+(ok?'เล่นได้ ✓':'เล่นไม่ได้ ✗')+' ('+why+')');
+      try{v.pause();v.removeAttribute('src');v.load()}catch(x){}
+      if(v.parentNode)v.parentNode.removeChild(v);setTimeout(done,600)}
+    v.addEventListener('error',function(){var e=v.error;end(false,'error รหัส '+(e?e.code:'?'))},false);
+    iv=setInterval(function(){
+      if(v.currentTime>1)end(true,'เดินถึง '+v.currentTime.toFixed(1)+' วิ');
+      else if(Date.now()-t1>9000)end(false,'ค้างที่ '+v.currentTime.toFixed(1)+' วิ readyState='+v.readyState+' networkState='+v.networkState);
+    },300);
+    return end}
+  function plain(next){var v=box();watch('1 mp4 ธรรมดา',v,next);v.src='t/plain.mp4?r8';try{v.play()}catch(x){}}
+  function mse(name,mime,url,next){
+    if(!MSx){L('ทดสอบ '+name+': ไม่มี MSE');next();return}
+    var sup='?';try{sup=MSx.isTypeSupported(mime)?'Y':'N'}catch(x){}
+    var v=box(),end=watch(name+' (isTypeSupported='+sup+')',v,next),m=new MSx(),opened=false;
+    function open(){if(opened)return;opened=true;
+      var sb;try{sb=m.addSourceBuffer(mime)}catch(e){end(false,'addSourceBuffer พัง: '+e.message);return}
+      sb.addEventListener('updateend',function(){try{if(m.readyState==='open')m.endOfStream()}catch(e){}},false);
+      var x=new XMLHttpRequest();x.open('GET',url,true);x.responseType='arraybuffer';
+      x.onload=function(){try{sb.appendBuffer(new Uint8Array(x.response))}catch(e){end(false,'appendBuffer พัง: '+e.message)}};
+      x.onerror=function(){end(false,'โหลดไฟล์ทดสอบไม่ได้')};x.send()}
+    m.addEventListener('sourceopen',open,false);m.addEventListener('webkitsourceopen',open,false);
+    v.src=URL.createObjectURL(m);try{v.play()}catch(x){}}
+  setTimeout(function(){
+    L('เริ่มทดสอบวิดีโอของทีวีเอง (มุมขวาล่าง) รอประมาณ 30 วิ');
+    plain(function(){mse('2 MSE h264','video/mp4; codecs="avc1.4d401e"','t/v264.mp4?r8',function(){
+      mse('3 MSE vp9','video/webm; codecs="vp9"','t/vp9.webm?r8',function(){
+        mse('4 MSE เสียง aac','audio/mp4; codecs="mp4a.40.2"','t/a.mp4?r8',function(){
+          window.__kTesting=false;L('ทดสอบเสร็จ — เพิ่มเพลงจากมือถือได้เลย');
+          if(typeof window.__kAfterTest==='function')window.__kAfterTest()})})})})
+  },1500);
   document.addEventListener('keydown',function(e){var k=e.keyCode||e.which;if(k===405){var d=document.getElementById('dbg');if(d)d.style.display=d.style.display==='none'?'':'none'}});
 })();
 (function(){
@@ -192,7 +231,9 @@ else client = mqtt.connect(BROKER,{clientId:'tv-'+room+'-'+rand(4),keepalive:30,
 var nConn=0,nMsg=0,lastEcho=Date.now();
 var BV=(function(){var u=navigator.userAgent,m=u.match(/(Chrome|Chromium)\/(\d+)/)||u.match(/(AppleWebKit)\/(\d+)/);var w=u.match(/Web0S|webOS|Tizen|SMART-TV/i);return (w?w[0]+' ':'')+(m?m[1]+' '+m[2]:'?')})();
 function diag2(){var d=$('diag2');if(d)d.textContent='เชื่อม '+nConn+' ครั้ง · รับคำสั่ง '+nMsg+' · '+BV}
-client.on('connect',function(){
+L('ห้อง: '+room+' · เซิร์ฟเวอร์: '+String(BROKER).replace(/^wss?:\/\//,''));
+client.on('error',function(e){L('MQTT error: '+(e&&e.message))});
+client.on('connect',function(){L('MQTT: เชื่อมต่อแล้ว');
   nConn++;diag2();
   setConn(true);
   lastEcho=Date.now();
@@ -200,9 +241,9 @@ client.on('connect',function(){
   client.publish(TOP+'tv','1',{retain:true,qos:1});
   publish();
 });
-client.on('close',function(){setConn(false)});
+client.on('close',function(){L('MQTT: หลุด');setConn(false)});
 client.on('offline',function(){setConn(false)});
-client.on('message',function(t,m){if(t===TOP+'tv'){lastEcho=Date.now();if(m.toString()!=='1'&&client.connected)client.publish(TOP+'tv','1',{retain:true,qos:1});return}nMsg++;diag2();var c;try{c=JSON.parse(m.toString())}catch(e){return}handle(c)});
+client.on('message',function(t,m){if(!(t===TOP+'tv'&&String(m)==='1'))L('รับ: '+String(t).split('/').pop()+' '+String(m).slice(0,40));if(t===TOP+'tv'){lastEcho=Date.now();if(m.toString()!=='1'&&client.connected)client.publish(TOP+'tv','1',{retain:true,qos:1});return}nMsg++;diag2();var c;try{c=JSON.parse(m.toString())}catch(e){return}handle(c)});
 setInterval(function(){
   if(client.connected){client.publish(TOP+'tv','1',{retain:true,qos:1});publish()}
   // ถ้าเงียบเกิน 60 วิ ถือว่าหลุดแบบไม่รู้ตัว -> ต่อใหม่
@@ -299,15 +340,29 @@ function loadNow(){bigQR(false);
     return;
   }
   if(!ytReady){if(state.now)diag('ยังไม่พร้อม รอสักครู่...');return}
+  if(window.__kTesting&&state.now){L('รอทดสอบวิดีโอเสร็จก่อน แล้วจะเล่นเอง');window.__kAfterTest=loadNow;return}
   if(!state.now){try{player.stopVideo()}catch(e){}return}
   L('ตัวเล่นหลัก: สั่งเล่น '+state.now.v);
   player.loadVideoById(state.now.v);
-  showNow();
+  showNow();pollPlayer();
   watchT=setTimeout(function(){
     var st=-9;try{st=player.getPlayerState()}catch(e){}
     if(st!==1&&st!==2&&st!==3)diag('เพลงยังไม่เริ่ม (สถานะ '+st+') ลองชี้ที่วิดีโอแล้วกด OK');
   },10000);
 }
+
+// ติดตามตัวเล่นทุก 3 วิ: สถานะ เวลาที่เล่น และวิดีโอโหลดมาแล้วกี่ %
+var pollT,pollErr=0;
+function pollPlayer(){clearInterval(pollT);var n=0,last='',tried=false;
+  pollT=setInterval(function(){n++;var s='?',ct=0,lf=0,q='?';
+    try{s=player.getPlayerState();ct=player.getCurrentTime()||0;lf=player.getVideoLoadedFraction()||0;q=player.getPlaybackQuality()}catch(e){if(!pollErr){pollErr=1;L('อ่านค่าตัวเล่นไม่ได้: '+e.message)}}
+    var line='สถานะ='+s+' เวลา='+(+ct).toFixed(1)+' โหลดแล้ว='+(lf*100).toFixed(2)+'% คุณภาพ='+q;
+    if(line!==last){last=line;L('ติดตาม: '+line)}
+    if(n===3){try{var lv=player.getAvailableQualityLevels();L('คุณภาพที่ YouTube ให้: '+(lv&&lv.length?lv.join(','):'(ว่าง)'))}catch(e){}}
+    if(n===5&&s!==1){tried=true;L('ลอง: ปิดเสียง แล้วสั่งเล่นอีกครั้ง');try{player.mute();player.playVideo()}catch(e){L('สั่งไม่ได้: '+e.message)}}
+    if(tried&&s===1){tried=false;L('เล่นได้หลังปิดเสียง -> เปิดเสียงคืน');try{player.unMute()}catch(e){}}
+    if(n>=15||(s===1&&n>=4&&!tried))clearInterval(pollT);
+  },3000);}
 function onState(e){
   L('สถานะตัวเล่น: '+e.data);
   if(e.data===YT.PlayerState.ENDED){playNext();return}
