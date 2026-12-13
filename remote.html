@@ -43,10 +43,12 @@ button:active{opacity:.7}
 </head>
 <body>
 <header><b>🎤 ขอเพลง</b><span id="conn">กำลังเชื่อมต่อ...</span></header>
+<div id="pdiag" style="font-size:12px;color:#999;padding:4px 12px;background:#111"></div>
 
 <div id="noroom" class="hide">
   <h2>สแกน QR จากหน้าจอทีวีก่อนนะครับ</h2>
   <p class="muted">เปิดหน้าทีวีแล้วใช้กล้องมือถือสแกน QR ที่มุมขวา</p>
+  <p><a href="tvapp.html" style="color:#ffd36b">หรือใช้กับแอป YouTube ในทีวี (ตั้งค่าครั้งแรก)</a></p>
 </div>
 
 <main id="main">
@@ -95,6 +97,8 @@ var qs=new URLSearchParams(location.search);
 var room=qs.get('room');
 var BROKER=qs.get('broker')||CFG.BROKER;
 var KEY=CFG.YT_API_KEY||'';
+// โหมดแอป YouTube ในทีวี: มีรหัสทีวี (s) มากับลิงก์ -> มือถือคอยปลุกตัวกลางบน Render
+var S=qs.get('s')||'',TVN=qs.get('n')||'',RELAY=CFG.RELAY||'',appMode=!!(S&&RELAY),relayMsg='';
 function $(id){return document.getElementById(id)}
 function rand(n){var c='abcdefghjkmnpqrstuvwxyz23456789',s='';for(var i=0;i<n;i++)s+=c[Math.floor(Math.random()*c.length)];return s}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -103,6 +107,11 @@ var tt;function toast(m){var t=$('toast');t.textContent=m;t.style.opacity=1;clea
 
 if(!room){$('main').classList.add('hide');$('noroom').classList.remove('hide');$('conn').textContent='';return}
 var TOP='emk-karaoke/v1/'+room+'/';
+function wake(){if(!appMode)return;var x=new XMLHttpRequest();
+  x.open('GET',RELAY+'/ping?room='+encodeURIComponent(room)+'&s='+encodeURIComponent(S)+'&n='+encodeURIComponent(TVN),true);
+  x.onload=function(){relayMsg='ตัวกลางตื่นแล้ว';pd()};x.onerror=function(){relayMsg='ปลุกตัวกลางไม่สำเร็จ';pd()};
+  relayMsg=relayMsg||'กำลังปลุกตัวกลาง';pd();x.send()}
+if(appMode){wake();setInterval(wake,4*60*1000);$('bQr').classList.add('hide')}
 
 // ชื่อคนร้อง จำไว้ในมือถือ
 $('name').value=localStorage.getItem('k_name')||'';
@@ -117,27 +126,36 @@ $('q').oninput=setGoLabel;setGoLabel();
 // ---------- MQTT ----------
 var state={now:null,queue:[]},tvOnline=null,connected=false;
 var client=mqtt.connect(BROKER,{clientId:'ph-'+rand(8),keepalive:30,reconnectPeriod:3000});
-client.on('connect',function(){connected=true;setTimeout(function(){if(tvOnline===null){tvOnline=false;updConn()}},6000);client.subscribe([TOP+'state',TOP+'tv'],{qos:1});updConn()});
+client.on('connect',function(){connected=true;setTimeout(function(){if(tvOnline===null){tvOnline=false;updConn()}},6000);client.subscribe([TOP+'state',TOP+'tv'],{qos:1});updConn();pd()});
 client.on('close',function(){connected=false;updConn()});
 client.on('offline',function(){connected=false;updConn()});
 client.on('message',function(t,m,p){
   var s=m.toString();
   if(t===TOP+'tv'){tvOnline=s==='1';updConn();return}
   try{state=JSON.parse(s)}catch(e){return}
+  lastState=hms()+(p&&p.retain?' (ค่าเก่าที่ค้าง)':' (สด)');pd();
   // ข้อความสด (ไม่ใช่ค่าที่ค้างไว้) แปลว่าทีวีเปิดอยู่จริงตอนนี้
   if(p&&!p.retain&&tvOnline!==true){tvOnline=true;updConn()}
-  render();
+  updConn();render();
 });
 function updConn(){
   var c=$('conn');
   if(!connected){c.className='bad';c.textContent='○ กำลังเชื่อมต่อ...';return}
   if(tvOnline===null){c.className='';c.textContent='○ กำลังหาทีวี...';return}
+  if(appMode&&tvOnline===false){c.className='';c.textContent='○ กำลังปลุกตัวกลาง (ครั้งแรกอาจนานถึง 1 นาที)';return}
   if(tvOnline===false){c.className='bad';c.textContent='● ไม่เจอทีวีห้อง '+room+' (ถ้าเพิ่งรีเฟรชทีวี ให้สแกน QR บนทีวีใหม่)';return}
+  var r=state&&state.relay;
+  if(r&&!r.linked){c.className='bad';c.textContent='● ยังสั่งแอป YouTube ในทีวีไม่ได้ — เปิดแอป YouTube ในทีวีค้างไว้'+(r.err?' ('+r.err+')':'');return}
+  if(r){c.className='ok';c.textContent='● สั่งแอป YouTube ในทีวีได้แล้ว'+(r.name?' ('+r.name+')':'');return}
   c.className='ok';c.textContent='● เชื่อมกับทีวีแล้ว (ห้อง '+room+')';
 }
+var lastSend='-',lastState='-';
+function hms(){var d=new Date();function z(n){return(n<10?'0':'')+n}return z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds())}
+function pd(){var e=$('pdiag');if(e)e.textContent='ห้อง '+room+(relayMsg?' · '+relayMsg:'')+' · ส่งล่าสุด: '+lastSend+' · ทีวีอัปเดตล่าสุด: '+lastState}
 function send(cmd){
-  if(!connected){toast('ยังเชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง');return false}
-  cmd.cid=rand(10);client.publish(TOP+'cmd',JSON.stringify(cmd),{qos:1});return true;
+  if(!connected){lastSend=cmd.type+' '+hms()+' ✗ ยังไม่เชื่อม';pd();toast('ยังเชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง');return false}
+  cmd.cid=rand(10);var lbl=cmd.type+' '+hms();lastSend=lbl+' กำลังส่ง';pd();
+  client.publish(TOP+'cmd',JSON.stringify(cmd),{qos:1},function(err){lastSend=lbl+(err?' ✗ '+err.message:' ✓ ถึงเซิร์ฟเวอร์');pd()});return true;
 }
 
 // ---------- เพิ่มเพลง ----------

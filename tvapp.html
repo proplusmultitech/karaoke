@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#1b1240">
+<title>คาราโอเกะ - ใช้กับแอป YouTube ในทีวี</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f0c1d;color:#fff;font-family:"Sarabun","Noto Sans Thai",Tahoma,sans-serif;font-size:16px}
+header{background:#1b1240;padding:12px 14px}header b{font-size:19px}
+main{padding:12px 14px 60px;max-width:560px;margin:0 auto}
+.card{background:#1d1833;border-radius:14px;padding:14px;margin-bottom:14px}
+ol{margin:6px 0 0;padding-left:22px;line-height:1.7}
+input{width:100%;font-size:24px;letter-spacing:2px;text-align:center;padding:12px;border-radius:10px;border:1px solid #3d3566;background:#0f0c1d;color:#fff;font-family:inherit}
+button{font-family:inherit;font-size:17px;border:0;border-radius:10px;padding:12px;background:#3d3566;color:#fff;width:100%;margin-top:10px}
+button.pri{background:#ffd36b;color:#000;font-weight:700}
+.muted{color:#aaa;font-size:14px}.err{color:#f88}.ok{color:#6f6}
+#qr{background:#fff;border-radius:12px;padding:10px;margin:10px auto;max-width:300px}
+#qr svg{width:100%;height:auto;display:block}
+a{color:#ffd36b}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header><b>🎤 ใช้กับแอป YouTube ในทีวี</b></header>
+<main>
+<div id="setup">
+  <div class="card">
+    <b>ขั้นที่ 1 เอารหัสจากทีวี</b>
+    <ol>
+      <li>เปิดแอป <b>YouTube</b> บนทีวี</li>
+      <li>ไปที่ <b>การตั้งค่า</b> (รูปเฟือง แถบซ้ายล่าง)</li>
+      <li>เลือก <b>ลิงก์ด้วยรหัสทีวี</b> (Link with TV code)</li>
+      <li>ทีวีจะโชว์ตัวเลข 12 หลัก</li>
+    </ol>
+  </div>
+  <div class="card">
+    <b>ขั้นที่ 2 ใส่รหัสตรงนี้</b>
+    <input id="code" type="tel" inputmode="numeric" placeholder="xxx xxx xxx xxx" autocomplete="off">
+    <button class="pri" id="bPair">เชื่อมกับทีวี</button>
+    <p id="msg" class="muted"></p>
+  </div>
+</div>
+<div id="done" class="hide">
+  <div class="card">
+    <p class="ok" id="tvname"></p>
+    <p>ให้คนอื่นสแกน QR นี้ แล้วขอเพลงได้เลย (เปิดแอป YouTube ในทีวีค้างไว้)</p>
+    <div id="qr"></div>
+    <button class="pri" id="bGo">ไปหน้าขอเพลง</button>
+    <button id="bRe">เชื่อมทีวีใหม่</button>
+  </div>
+</div>
+<p class="muted">ถ้าตัวกลางเพิ่งตื่น ครั้งแรกอาจรอนานถึง 1 นาที</p>
+</main>
+<script src="config.js"></script>
+<script src="qrcode.js"></script>
+<script>
+var CFG=window.KARAOKE_CONFIG||{};var RELAY=CFG.RELAY||'';
+function $(i){return document.getElementById(i)}
+function remoteUrl(d){var b=location.href.split('?')[0];b=b.substring(0,b.lastIndexOf('/')+1);
+  return b+'remote.html?room='+d.room+'&s='+encodeURIComponent(d.s)+'&n='+encodeURIComponent(d.name||'')}
+function show(d){$('setup').className='hide';$('done').className='';
+  $('tvname').textContent='✓ เชื่อมกับทีวีแล้ว: '+(d.name||'YouTube on TV');
+  var u=remoteUrl(d);var q=qrcode(0,'L');q.addData(u);q.make();
+  $('qr').innerHTML=q.createSvgTag(6,2).replace(/ width="[^"]*"/,'').replace(/ height="[^"]*"/,'');
+  $('bGo').onclick=function(){location.href=u}}
+function newRoom(){var c='abcdefghijkmnpqrstuvwxyz23456789',r='';for(var i=0;i<8;i++)r+=c.charAt(Math.floor(Math.random()*c.length));return r}
+var saved=null;try{saved=JSON.parse(localStorage.getItem('kTvApp')||'null')}catch(e){}
+if(saved&&saved.s&&location.search.indexOf('new')<0)show(saved);
+$('bRe').onclick=function(){localStorage.removeItem('kTvApp');$('done').className='hide';$('setup').className=''};
+$('bPair').onclick=function(){
+  var code=$('code').value.replace(/\D/g,'');
+  if(code.length<8){$('msg').className='err';$('msg').textContent='ใส่ตัวเลขจากทีวีให้ครบก่อนครับ';return}
+  var room=(saved&&saved.room)||newRoom();
+  $('msg').className='muted';$('msg').textContent='กำลังปลุกตัวกลางและเชื่อมทีวี... ครั้งแรกอาจนานถึง 1 นาที';
+  $('bPair').disabled=true;
+  var x=new XMLHttpRequest();x.open('GET',RELAY+'/pair?room='+room+'&code='+code,true);x.timeout=90000;
+  x.onload=function(){$('bPair').disabled=false;var r=null;try{r=JSON.parse(x.responseText)}catch(e){}
+    if(r&&r.ok){var d={room:room,s:r.s,name:r.name};localStorage.setItem('kTvApp',JSON.stringify(d));show(d)}
+    else{$('msg').className='err';$('msg').textContent='เชื่อมไม่สำเร็จ: '+((r&&r.err)||('HTTP '+x.status))+' ลองขอรหัสใหม่จากทีวีแล้วใส่อีกครั้ง'}};
+  x.onerror=x.ontimeout=function(){$('bPair').disabled=false;$('msg').className='err';$('msg').textContent='ติดต่อตัวกลางไม่ได้ ลองกดอีกครั้ง'};
+  x.send()};
+</script>
+</body>
+</html>

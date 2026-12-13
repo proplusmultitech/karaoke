@@ -6,5 +6,8 @@ window.KARAOKE_CONFIG = {
   YT_API_KEY: "",
 
   // ตัวกลางส่งข้อความระหว่างมือถือกับทีวี (ไม่ต้องแก้)
-  BROKER: "wss://broker.hivemq.com:8884/mqtt"
+  BROKER: "wss://broker.hivemq.com:8884/mqtt",
+
+  // ตัวกลางสั่งแอป YouTube ในทีวี (โหมดแอป YouTube)
+  RELAY: "https://karaoke-tv-relay.onrender.com"
 };
