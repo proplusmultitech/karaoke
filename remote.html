@@ -62,6 +62,7 @@ button:active{opacity:.7}
       <button id="bPause">⏯ พัก/เล่นต่อ</button>
       <button id="bRestart">↺ ร้องใหม่</button>
       <button id="bSkip" class="pri">⏭ ข้าม</button>
+      <button id="bQr">🔳 QR ใหญ่บนทีวี</button>
     </div>
   </div>
 
@@ -116,20 +117,23 @@ $('q').oninput=setGoLabel;setGoLabel();
 // ---------- MQTT ----------
 var state={now:null,queue:[]},tvOnline=null,connected=false;
 var client=mqtt.connect(BROKER,{clientId:'ph-'+rand(8),keepalive:30,reconnectPeriod:3000});
-client.on('connect',function(){connected=true;client.subscribe([TOP+'state',TOP+'tv'],{qos:1});updConn()});
+client.on('connect',function(){connected=true;setTimeout(function(){if(tvOnline===null){tvOnline=false;updConn()}},6000);client.subscribe([TOP+'state',TOP+'tv'],{qos:1});updConn()});
 client.on('close',function(){connected=false;updConn()});
 client.on('offline',function(){connected=false;updConn()});
-client.on('message',function(t,m){
+client.on('message',function(t,m,p){
   var s=m.toString();
   if(t===TOP+'tv'){tvOnline=s==='1';updConn();return}
   try{state=JSON.parse(s)}catch(e){return}
+  // ข้อความสด (ไม่ใช่ค่าที่ค้างไว้) แปลว่าทีวีเปิดอยู่จริงตอนนี้
+  if(p&&!p.retain&&tvOnline!==true){tvOnline=true;updConn()}
   render();
 });
 function updConn(){
   var c=$('conn');
   if(!connected){c.className='bad';c.textContent='○ กำลังเชื่อมต่อ...';return}
-  if(tvOnline===false){c.className='bad';c.textContent='● ทีวียังไม่ได้เปิดหน้าคาราโอเกะ';return}
-  c.className='ok';c.textContent='● เชื่อมกับทีวีแล้ว';
+  if(tvOnline===null){c.className='';c.textContent='○ กำลังหาทีวี...';return}
+  if(tvOnline===false){c.className='bad';c.textContent='● ไม่เจอทีวีห้อง '+room+' (ถ้าเพิ่งรีเฟรชทีวี ให้สแกน QR บนทีวีใหม่)';return}
+  c.className='ok';c.textContent='● เชื่อมกับทีวีแล้ว (ห้อง '+room+')';
 }
 function send(cmd){
   if(!connected){toast('ยังเชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง');return false}
@@ -217,6 +221,7 @@ function search(q){
 $('results').onclick=function(e){var b=e.target.closest('button');if(!b)return;var r=results[+b.getAttribute('data-r')];if(r)add(r.v,r.title,r.dur)};
 
 // ---------- ปุ่มควบคุม ----------
+$('bQr').onclick=function(){send({type:'qr'})};
 $('bSkip').onclick=function(){if(state.now&&confirm('ข้ามเพลงนี้?'))send({type:'skip'})};
 $('bPause').onclick=function(){send({type:'pause'})};
 $('bRestart').onclick=function(){send({type:'restart'})};

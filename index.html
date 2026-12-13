@@ -12,7 +12,12 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 #player,#player iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
 #side{width:27vw;min-width:280px;background:linear-gradient(180deg,#1b1240,#0b0b14);padding:2vh 1.4vw;display:flex;flex-direction:column}
 #side h1{font-size:2.6vh;margin:0 0 1vh}
-#qr{background:#fff;border-radius:12px;padding:8px;width:100%;max-width:22vh;align-self:center}
+#qr{background:#fff;border-radius:12px;padding:8px;width:100%;max-width:30vh;align-self:center;cursor:pointer}
+#qr:focus{outline:5px solid #ffd36b}
+#bigqr{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(5,5,15,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:8;text-align:center}
+#bigqr .box{background:#fff;border-radius:20px;padding:2vh;width:84vh;max-width:96vw}
+#bigqr .box svg{display:block;width:100%;height:auto}
+#bigqr p{font-size:3vh;color:#ffd36b;margin:1.5vh 0 0}
 #qr svg{display:block;width:100%;height:auto}
 .hint{text-align:center;color:#c9c3ff;font-size:1.9vh;margin:1vh 0 2vh}
 #qhead{font-size:2.2vh;color:#ffd36b;margin:0 0 1vh;border-top:1px solid #333;padding-top:1.5vh}
@@ -25,9 +30,9 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 #conn{font-size:1.5vh;color:#888;margin-top:1vh}
 #conn.ok{color:#6f6}
 #idle{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#3b1d7a,#0b0b14 70%);text-align:center}
-#idle h2{font-size:6vh;margin:0 0 2vh}
-#idle p{font-size:3vh;color:#ddd;margin:0}
-#idleqr{background:#fff;border-radius:16px;padding:12px;width:34vh;margin:3vh 0}
+#idle h2{font-size:4.5vh;margin:0 0 1vh}
+#idle p{font-size:2.8vh;color:#ddd;margin:0}
+#idleqr{background:#fff;border-radius:16px;padding:14px;width:62vh;max-width:90%;margin:2vh 0}
 #idleqr svg{display:block;width:100%;height:auto}
 #nowbar{position:absolute;top:2vh;left:2vh;right:2vh;background:rgba(0,0,0,.72);border-left:6px solid #ffd36b;border-radius:10px;padding:1.4vh 2vh;font-size:3vh;transition:opacity .8s;pointer-events:none}
 #nowbar .s{color:#ffd36b;font-weight:700}
@@ -40,6 +45,7 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 </style>
 </head>
 <body>
+<div id="bigqr" class="hide"><div class="box" id="bigqrbox"></div><p>สแกนด้วยกล้องมือถือ · กด OK หรือกดที่จอเพื่อปิด</p></div>
 <div id="wrap">
   <div id="stage">
     <div id="player"></div>
@@ -55,12 +61,13 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
   <div id="side">
     <h1>🎤 ขอเพลงได้เลย</h1>
     <div id="qr"></div>
-    <div class="hint">สแกนด้วยกล้องมือถือ</div>
+    <div class="hint">สแกนด้วยกล้องมือถือ · กด OK เพื่อขยาย QR</div>
     <div id="qhead">คิวถัดไป</div>
     <ul id="qlist"></ul>
     <div id="more"></div>
     <div id="conn">กำลังเชื่อมต่อ...</div>
     <div id="diag" style="font-size:1.5vh;color:#fc6;margin-top:.5vh">YouTube: กำลังโหลด...</div>
+    <div id="diag2" style="font-size:1.5vh;color:#888;margin-top:.3vh"></div>
   </div>
 </div>
 <div id="start">
@@ -102,38 +109,69 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function $(id){return document.getElementById(id)}
 
 // ห้อง (คงที่ในทีวีเครื่องนี้ QR จึงไม่เปลี่ยน)
-var room = localStorage.getItem('k_room');
-if(!room){room=rand(8);localStorage.setItem('k_room',room)}
+// เก็บทั้ง localStorage และคุกกี้ เผื่อทีวีบางรุ่นล้าง localStorage ตอนรีเฟรช
+function getRoom(){var r=null;try{r=localStorage.getItem('k_room')}catch(e){}
+  if(!r){var m=document.cookie.match(/(?:^|; )k_room=([a-z0-9]+)/);if(m)r=m[1]}return r}
+function saveRoom(r){try{localStorage.setItem('k_room',r)}catch(e){}
+  try{document.cookie='k_room='+r+'; max-age=315360000; path=/'}catch(e){}}
+var room = qs.get('room') || getRoom();
+if(!room)room=rand(8);
+saveRoom(room);
 var TOP = 'emk-karaoke/v1/'+room+'/';
 
 // ลิงก์สำหรับมือถือ + QR
 var base = location.href.split('#')[0].split('?')[0];
 base = base.substring(0, base.lastIndexOf('/')+1);
 var remote = {href: base+'remote.html?room='+room + (qs.get('broker') ? '&broker='+encodeURIComponent(qs.get('broker')) : '')};
-function qrSvg(text){var q=qrcode(0,'M');q.addData(text);q.make();return q.createSvgTag(6,2)}
+function qrSvg(text){var q=qrcode(0,'L');q.addData(text);q.make();return q.createSvgTag(6,2)}
 $('qr').innerHTML = qrSvg(remote.href);
 $('idleqr').innerHTML = qrSvg(remote.href);
+$('bigqrbox').innerHTML = qrSvg(remote.href);
+var bigT=null;
+function bigQR(on,sec){
+  clearTimeout(bigT);
+  $('bigqr').classList.toggle('hide',!on);
+  if(on&&sec)bigT=setTimeout(function(){bigQR(false)},sec*1000);
+}
+$('qr').setAttribute('tabindex','0');
+$('qr').onclick=function(){bigQR(true,60)};
+$('bigqr').onclick=function(){bigQR(false)};
+document.addEventListener('keydown',function(e){
+  if(!window.__kStarted||Date.now()-(window.__kStartAt||0)<600)return;
+  var k=e.keyCode||e.which;
+  // OK/Enter หรือปุ่มสีบนรีโมท (แดง เขียว เหลือง น้ำเงิน) = เปิด/ปิด QR ใหญ่
+  if(k===13||k===32||(k>=403&&k<=406)){bigQR($('bigqr').className.indexOf('hide')>=0,60);if(e.preventDefault)e.preventDefault()}
+});
 
 // สถานะคิว (เก็บในทีวี ปิดเปิดใหม่คิวไม่หาย)
 var state;
 try{state=JSON.parse(localStorage.getItem('k_state'))}catch(e){}
 if(!state||!state.queue)state={now:null,queue:[],paused:false};
-function save(){localStorage.setItem('k_state',JSON.stringify(state))}
+function save(){try{localStorage.setItem('k_state',JSON.stringify(state))}catch(e){}}
 
 // ---------- ส่งข้อความ (MQTT) ----------
 var client;
 if(!window.mqtt){client={connected:false,on:function(){},publish:function(){},subscribe:function(){}};setTimeout(function(){$('conn').textContent='เชื่อมต่อไม่ได้ (เบราว์เซอร์ทีวีโหลดตัวเชื่อมต่อไม่ได้)'},0)}
 else client = mqtt.connect(BROKER,{clientId:'tv-'+room+'-'+rand(4),keepalive:30,reconnectPeriod:3000,
   will:{topic:TOP+'tv',payload:'0',retain:true,qos:1}});
+var nConn=0,nMsg=0,lastEcho=Date.now();
+function diag2(){var d=$('diag2');if(d)d.textContent='เชื่อม '+nConn+' ครั้ง · รับคำสั่ง '+nMsg}
 client.on('connect',function(){
+  nConn++;diag2();
   setConn(true);
-  client.subscribe(TOP+'cmd',{qos:1});
+  lastEcho=Date.now();
+  client.subscribe([TOP+'cmd',TOP+'tv'],{qos:1});
   client.publish(TOP+'tv','1',{retain:true,qos:1});
   publish();
 });
 client.on('close',function(){setConn(false)});
 client.on('offline',function(){setConn(false)});
-client.on('message',function(t,m){var c;try{c=JSON.parse(m.toString())}catch(e){return}handle(c)});
+client.on('message',function(t,m){if(t===TOP+'tv'){lastEcho=Date.now();if(m.toString()!=='1'&&client.connected)client.publish(TOP+'tv','1',{retain:true,qos:1});return}nMsg++;diag2();var c;try{c=JSON.parse(m.toString())}catch(e){return}handle(c)});
+setInterval(function(){
+  if(client.connected){client.publish(TOP+'tv','1',{retain:true,qos:1});publish()}
+  // ถ้าเงียบเกิน 60 วิ ถือว่าหลุดแบบไม่รู้ตัว -> ต่อใหม่
+  if(Date.now()-lastEcho>60000){lastEcho=Date.now();try{client.reconnect()}catch(e){}}
+},20000);
 function setConn(ok){var el=$('conn');el.className=ok?'ok':'';el.textContent=ok?'● เชื่อมต่อแล้ว (ห้อง '+room+')':'○ กำลังเชื่อมต่อ...'}
 function publish(){
   save();render();
@@ -169,6 +207,7 @@ function handle(c){
     case 'restart': if(player&&state.now){player.seekTo(0,true);player.playVideo()} break;
     case 'clear': state.queue=[]; break;
     case 'ping': break;
+    case 'qr': bigQR(true,60); return;
   }
   publish();
 }
@@ -202,7 +241,7 @@ function playNext(){
   state.now=state.queue.shift()||null;state.paused=false;
   publish();loadNow();
 }
-function loadNow(){
+function loadNow(){bigQR(false);
   clearTimeout(watchT);
   if(fallback){
     clearTimeout(fbTimer);
@@ -263,6 +302,8 @@ var tt;
 function toast(msg){var t=$('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(function(){t.style.opacity=0},3500)}
 
 window.__kOnStart=function(){
+  window.__kStartAt=Date.now();
+  if(!state.now)bigQR(true,60);
   started=true;
   if(state.now)loadNow();else if(state.queue.length)playNext();
 };
