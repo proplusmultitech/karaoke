@@ -69,22 +69,35 @@ class Lounge {
       const [name, ...args] = item[1];
       if (name === 'c') this.sid = args[0];
       else if (name === 'S') this.gs = args[0];
+      else if (name === 'loungeScreenDisconnected') {
+        const why = (args[0] && args[0].reason) || '';
+        log('tv disconnected us', why);
+        this.ok = false; this.dropped = true;
+        this.err = 'ทีวีตัดการเชื่อมต่อ' + (why ? ' (' + why + ')' : '');
+        if (this.abort) this.abort.abort();
+        try { this.onEvent('__dropped', {}); } catch (e) {}
+      }
       else if (name !== 'noop') { try { this.onEvent(name, args[0] || {}); } catch (e) { log('event err', e.message); } }
     }
   }
   async bind() {
     this.token = await loungeToken(this.screenId);
-    this.sid = null; this.gs = null; this.aid = 0; this.ofs = 0;
+    this.sid = null; this.gs = null; this.aid = 0; this.ofs = 1; this.dropped = false;
     const q = new URLSearchParams({ RID: '1', VER: '8', CVER: '1', auth_failure_option: 'send_error' });
+    // ช่องเดียวกับไลบรารี pyytlounge ที่ใช้งานได้จริงกับทีวี (theme=cl / magnaKey=cloudPairedDevice)
     const r = await postForm(API + '/bc/bind?' + q,
-      { app: 'web', 'mdx-version': '3', name: NAME, id: this.deviceId, device: 'REMOTE_CONTROL' },
-      { 'X-YouTube-LoungeId-Token': this.token });
+      { app: 'web', 'mdx-version': '3', name: NAME, id: this.deviceId, device: 'REMOTE_CONTROL',
+        capabilities: 'que,dsdtr,atp,vsp', magnaKey: 'cloudPairedDevice', ui: 'false',
+        deviceContext: 'user_agent=dunno&window_width_points=&window_height_points=&os_name=android&ms=',
+        theme: 'cl', loungeIdToken: this.token });
     const t = await r.text();
     if (!r.ok) throw new Error('ต่อทีวีไม่ได้ (HTTP ' + r.status + ')');
     takeChunks(t, a => this.handleArr(a));
+    if (this.dropped) throw new Error(this.err);
     if (!this.sid || !this.gs) throw new Error('ต่อทีวีไม่ได้ (ไม่ได้รหัสเซสชัน)');
     this.ok = true; this.err = '';
     log('lounge bound', this.screenId.slice(0, 6));
+    try { this.onEvent('__bound', {}); } catch (e) {}
   }
   async run() {
     while (this.alive) {
@@ -94,26 +107,27 @@ class Lounge {
           gsessionid: this.gs, device: 'REMOTE_CONTROL', app: 'youtube-desktop', VER: '8', v: '2', RID: 'rpc', CI: '0', TYPE: 'xmlhttp' });
         const ac = new AbortController(); this.abort = ac;
         const tm = setTimeout(() => ac.abort(), 5 * 60 * 1000);
-        const r = await fetch(API + '/bc/bind?' + q, { headers: { 'X-YouTube-LoungeId-Token': this.token }, signal: ac.signal });
+        const r = await fetch(API + '/bc/bind?' + q, { signal: ac.signal });
         if (!r.ok) { clearTimeout(tm); this.ok = false; log('poll HTTP', r.status); await sleep(1000); continue; }
         const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
         for (;;) { const { value, done } = await reader.read(); if (done) break; buf = takeChunks(buf + dec.decode(value, { stream: true }), a => this.handleArr(a)); }
         clearTimeout(tm);
+        if (this.dropped) throw new Error(this.err);
       } catch (e) {
         if (!this.alive) break;
         this.ok = false; this.err = e.message; log('lounge err', e.message);
-        await sleep(15000);
+        await sleep(this.dropped ? 60000 : 15000);
       }
     }
   }
   async cmd(sc, params) {
     if (!this.ok) throw new Error(this.err || 'ยังไม่ได้ต่อกับทีวี');
     const q = new URLSearchParams({ name: NAME, loungeIdToken: this.token, SID: this.sid, AID: String(this.aid),
-      gsessionid: this.gs, VER: '8', v: '2', RID: String(this.ofs) });
+      gsessionid: this.gs, device: 'REMOTE_CONTROL', app: 'youtube-desktop', VER: '8', v: '2', RID: String(this.ofs + 1) });
     const data = { count: '1', ofs: String(this.ofs), req0__sc: sc };
     for (const k in (params || {})) data['req0_' + k] = String(params[k]);
     this.ofs++;
-    const r = await postForm(API + '/bc/bind?' + q, data, { 'X-YouTube-LoungeId-Token': this.token });
+    const r = await postForm(API + '/bc/bind?' + q, data, {});
     await r.text();
     if (!r.ok) { this.ok = false; if (this.abort) this.abort.abort(); throw new Error('ส่งคำสั่งไม่ได้ (HTTP ' + r.status + ')'); }
     log('cmd', sc, JSON.stringify(params || {}));
@@ -202,11 +216,15 @@ class Room {
     this.publish();
   }
   onTv(name, a) {
+    if (name === '__dropped') { this.publish(); return; }
+    // เพิ่งต่อทีวีได้ (หรือต่อใหม่) และมีเพลงค้างอยู่ -> สั่งเล่นเพลงนั้น
+    if (name === '__bound') { this.publish(); if (this.state.now && this.seenVid !== this.state.now.v) this.play(this.state.now.v); return; }
     if (name !== 'loungeStatus') log('tv', this.id, name, JSON.stringify(a).slice(0, 160));
     const st = this.state;
     if (name === 'onStateChange' || name === 'nowPlaying') {
       const s = String(a.state);
       if (name === 'nowPlaying' && a.videoId) {
+        this.seenVid = a.videoId;
         // ทีวีเล่นคลิปอื่นต่อเอง (เพลงของเราจบแล้ว) -> ไปเพลงถัดไปในคิว
         if (st.now && a.videoId !== st.now.v && this.lastVid === st.now.v && Date.now() - this.setAt > 8000) { this.lastVid = a.videoId; this.playNext(); return; }
         this.lastVid = a.videoId;
