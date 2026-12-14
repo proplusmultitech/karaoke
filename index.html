@@ -416,8 +416,17 @@ function render(){
 var tt;
 function toast(msg){var t=$('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(function(){t.style.opacity=0},3500)}
 
+// กันจอดับ (iPad/มือถือ) และต่อใหม่ทันทีเมื่อกลับมาหน้านี้
+var wl=null;
+function keepAwake(){try{if(navigator.wakeLock&&!wl)navigator.wakeLock.request('screen').then(function(l){wl=l;L('กันจอดับ: เปิด');l.addEventListener('release',function(){wl=null})},function(e){L('กันจอดับไม่ได้: '+(e&&e.message))})}catch(e){}}
+document.addEventListener('visibilitychange',function(){
+  if(document.visibilityState!=='visible')return;
+  L('กลับมาที่หน้าทีวี');if(started)keepAwake();
+  try{if(!client.connected)client.reconnect();else client.publish(TOP+'tv','1',{retain:true,qos:1})}catch(e){}
+});
 window.__kOnStart=function(){
   window.__kStartAt=Date.now();
+  keepAwake();
   if(!state.now)bigQR(true,60);
   started=true;
   if(state.now)loadNow();else if(state.queue.length)playNext();

@@ -131,19 +131,30 @@ client.on('close',function(){connected=false;updConn()});
 client.on('offline',function(){connected=false;updConn()});
 client.on('message',function(t,m,p){
   var s=m.toString();
-  if(t===TOP+'tv'){tvOnline=s==='1';updConn();return}
+  if(t===TOP+'tv'){var was=tvOnline;tvOnline=s==='1';if(tvOnline&&was!==true)resendAdds();updConn();return}
   try{state=JSON.parse(s)}catch(e){return}
   lastState=hms()+(p&&p.retain?' (ค่าเก่าที่ค้าง)':' (สด)');pd();
   // ข้อความสด (ไม่ใช่ค่าที่ค้างไว้) แปลว่าทีวีเปิดอยู่จริงตอนนี้
   if(p&&!p.retain&&tvOnline!==true){tvOnline=true;updConn()}
   updConn();render();
 });
+// เพลงที่ขอตอนจอทีวีหลับ: ส่งซ้ำเมื่อจอทีวีกลับมา (ทีวีกันซ้ำด้วย cid)
+var recentAdds=[];
+function resendAdds(){
+  var now=Date.now(),have={},i,a,n=0;
+  if(state.now)have[state.now.v]=1;
+  for(i=0;i<(state.queue||[]).length;i++)have[state.queue[i].v]=1;
+  var keep=[];
+  for(i=0;i<recentAdds.length;i++){a=recentAdds[i];if(now-a.at>600000)continue;keep.push(a);
+    if(!have[a.cmd.v]){client.publish(TOP+'cmd',JSON.stringify(a.cmd),{qos:1});n++}}
+  recentAdds=keep;if(n)toast('ส่งเพลงที่ขอไว้ '+n+' เพลง เข้าคิวทีวีอีกครั้ง');
+}
 function updConn(){
   var c=$('conn');
   if(!connected){c.className='bad';c.textContent='○ กำลังเชื่อมต่อ...';return}
   if(tvOnline===null){c.className='';c.textContent='○ กำลังหาทีวี...';return}
   if(appMode&&tvOnline===false){c.className='';c.textContent='○ กำลังปลุกตัวกลาง (ครั้งแรกอาจนานถึง 1 นาที)';return}
-  if(tvOnline===false){c.className='bad';c.textContent='● ไม่เจอทีวีห้อง '+room+' (ถ้าเพิ่งรีเฟรชทีวี ให้สแกน QR บนทีวีใหม่)';return}
+  if(tvOnline===false){c.className='bad';c.textContent='● ไม่เจอจอทีวีห้อง '+room+' — จอที่เปิดหน้าคาราโอเกะอาจพักหน้าจอหรือสลับไปแอปอื่น ให้เปิดหน้านั้นค้างไว้ เพลงที่ขอไว้จะเข้าคิวเองเมื่อจอกลับมา';return}
   var r=state&&state.relay;
   if(r&&!r.linked){c.className='bad';c.textContent='● ยังสั่งแอป YouTube ในทีวีไม่ได้ — เปิดแอป YouTube ในทีวีค้างไว้'+(r.err?' ('+r.err+')':'');return}
   if(r){c.className='ok';c.textContent='● สั่งแอป YouTube ในทีวีได้แล้ว'+(r.name?' ('+r.name+')':'');return}
@@ -154,7 +165,7 @@ function hms(){var d=new Date();function z(n){return(n<10?'0':'')+n}return z(d.g
 function pd(){var e=$('pdiag');if(e)e.textContent='ห้อง '+room+(relayMsg?' · '+relayMsg:'')+' · ส่งล่าสุด: '+lastSend+' · ทีวีอัปเดตล่าสุด: '+lastState}
 function send(cmd){
   if(!connected){lastSend=cmd.type+' '+hms()+' ✗ ยังไม่เชื่อม';pd();toast('ยังเชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง');return false}
-  cmd.cid=rand(10);var lbl=cmd.type+' '+hms();lastSend=lbl+' กำลังส่ง';pd();
+  cmd.cid=rand(10);if(cmd.type==='add')recentAdds.push({cmd:cmd,at:Date.now()});var lbl=cmd.type+' '+hms();lastSend=lbl+' กำลังส่ง';pd();
   client.publish(TOP+'cmd',JSON.stringify(cmd),{qos:1},function(err){lastSend=lbl+(err?' ✗ '+err.message:' ✓ ถึงเซิร์ฟเวอร์');pd()});return true;
 }
 
