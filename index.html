@@ -43,6 +43,13 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 #start button{font-size:4.5vh;padding:2.5vh 6vh;border-radius:60px;border:0;background:#ffd36b;color:#000;font-weight:700;cursor:pointer}
 #start button:focus{outline:6px solid #fff}
 #start p{font-size:2.6vh;color:#ccc;margin-top:3vh;text-align:center}
+@media (orientation:portrait){
+#wrap{flex-direction:column}
+#side{width:100%;min-width:0;height:40vh;flex:none}
+#qr svg{width:14vh;height:14vh}
+#idleqr svg{width:44vw;height:44vw}
+#bigqr .box svg{width:86vw;height:86vw}
+}
 .hide{display:none!important}
 </style>
 </head>
