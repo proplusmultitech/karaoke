@@ -47,7 +47,7 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 </style>
 </head>
 <body>
-<div id="dbg"><b>ตรวจปัญหา (ปุ่มสีเหลืองบนรีโมท = ซ่อน/แสดง)</b>
+<div id="dbg" style="display:none"><b>ตรวจปัญหา (ปุ่มสีเหลืองบนรีโมท = ซ่อน/แสดง)</b>
 </div>
 <div id="bigqr" class="hide"><div class="box" id="bigqrbox"></div><p>สแกนด้วยกล้องมือถือ · กด OK หรือกดที่จอเพื่อปิด</p></div>
 <div id="wrap">
@@ -83,6 +83,8 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
 // ปุ่มเริ่ม: ผูกไว้ก่อนสคริปต์อื่น เพื่อให้กดได้เสมอแม้ทีวีรุ่นเก่า
 // ---------- บันทึกตรวจปัญหา: แสดงข้อเท็จจริงจากเบราว์เซอร์ทีวีเอง ----------
 (function(){
+  window.__kDebug=/[?&]debug=1/.test(location.search);
+  if(window.__kDebug)document.write('<style>#dbg{display:block!important}</style>');
   var t0=Date.now(),lines=[];
   window.L=function(m){
     var t=((Date.now()-t0)/1000).toFixed(1);
@@ -111,6 +113,8 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
   },false);
 
   // ---------- ทดสอบว่าทีวีเล่นวิดีโอได้เองไหม (ไม่ผ่าน YouTube) ----------
+  // ทดสอบวิดีโอเฉพาะโหมดตรวจปัญหา (?debug=1) จะได้ไม่บัง/ไม่หน่วงเพลง
+  if(window.__kDebug){
   window.__kTesting=true;
   var MSx=window.MediaSource||window.WebKitMediaSource;
   function box(){var v=document.createElement('video');v.muted=true;v.setAttribute('muted','');
@@ -148,6 +152,7 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
           window.__kTesting=false;L('ทดสอบเสร็จ — เพิ่มเพลงจากมือถือได้เลย');
           if(typeof window.__kAfterTest==='function')window.__kAfterTest()})})})})
   },1500);
+  }
   document.addEventListener('keydown',function(e){var k=e.keyCode||e.which;if(k===405){var d=document.getElementById('dbg');if(d)d.style.display=d.style.display==='none'?'':'none'}});
 })();
 (function(){
