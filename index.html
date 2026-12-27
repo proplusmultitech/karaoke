@@ -264,7 +264,8 @@ setInterval(function(){
 function setConn(ok){var el=$('conn');el.className=ok?'ok':'';el.textContent=ok?'● เชื่อมต่อแล้ว (ห้อง '+room+')':'○ กำลังเชื่อมต่อ...'}
 function publish(){
   save();render();
-  if(client.connected)client.publish(TOP+'state',JSON.stringify({now:state.now,queue:state.queue,paused:state.paused,ts:Date.now()}),{retain:true,qos:1});
+  var vol=null;try{if(player&&player.getVolume)vol=player.getVolume()}catch(e){}
+  if(client.connected)client.publish(TOP+'state',JSON.stringify({now:state.now,queue:state.queue,paused:state.paused,ts:Date.now(),vol:vol}),{retain:true,qos:1});
 }
 
 var seen={};
@@ -277,7 +278,7 @@ function handle(c){
       L('ได้รับเพลงจากมือถือ: '+c.v);
       if(!c.v)return;
       q.push({id:rand(8),v:c.v,title:c.title||'',singer:c.singer||'',dur:+c.dur||0,at:Date.now()});
-      toast('➕ '+(c.singer||'มีคน')+' ขอเพลง '+(c.title||''));
+      toast('➕ '+(c.singer?c.singer+' ขอเพลง ':'ขอเพลง ')+(c.title||''));
       if(!state.now&&started){playNext();return}
       break;
     case 'remove': if(i>=0)q.splice(i,1); break;
@@ -295,6 +296,7 @@ function handle(c){
       if(state.paused){player.playVideo();state.paused=false}else{player.pauseVideo();state.paused=true}
       break;
     case 'restart': if(player&&state.now){player.seekTo(0,true);player.playVideo()} break;
+    case 'vol': if(player&&player.setVolume){var cv=player.getVolume(),nv=Math.max(0,Math.min(100,cv+Math.max(-25,Math.min(25,+c.d||0))));player.unMute();player.setVolume(nv);toast('🔊 เสียง '+nv)} break;
     case 'clear': state.queue=[]; break;
     case 'ping': break;
     case 'qr': bigQR(true,60); return;
@@ -398,7 +400,7 @@ var nowTimer;
 function showNow(){
   var n=state.now;if(!n)return;
   var b=$('nowbar');
-  b.innerHTML='🎤 <span class="s">'+esc(n.singer||'ไม่ระบุชื่อ')+'</span> · '+esc(n.title||'กำลังโหลดเพลง...');
+  b.innerHTML=(n.singer?'<span class="s">'+esc(n.singer)+'</span> · ':'')+esc(n.title||'กำลังโหลดเพลง...');
   b.classList.remove('hide');b.style.opacity=1;
   clearTimeout(nowTimer);nowTimer=setTimeout(function(){b.style.opacity=0},9000);
 }
@@ -407,7 +409,7 @@ function render(){
   $('idlemsg').textContent=state.queue.length?'มี '+state.queue.length+' เพลงรอในคิว':'ยังไม่มีเพลงในคิว';
   var h='',q=state.queue,max=7;
   for(var i=0;i<q.length&&i<max;i++){
-    h+='<li><span class="n">'+(i+1)+'</span><div><div class="t">'+esc(q[i].title||'เพลงจากลิงก์')+'</div><div class="s">'+esc(q[i].singer||'')+'</div></div></li>';
+    h+='<li><span class="n">'+(i+1)+'</span><div><div class="t">'+esc(q[i].title||'เพลงจากลิงก์')+'</div>'+(q[i].singer?'<div class="s">'+esc(q[i].singer)+'</div>':'')+'</div></li>';
   }
   if(!q.length)h='<li style="color:#888;border:0">— ว่าง —</li>';
   $('qlist').innerHTML=h;
