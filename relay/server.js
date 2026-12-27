@@ -170,7 +170,7 @@ class Room {
     }, 20000);
     log('room open', id);
   }
-  info() { return { linked: this.lounge.ok, name: this.tvName, err: this.lounge.ok ? '' : this.lounge.err }; }
+  info() { return { linked: this.lounge.ok, name: this.tvName, err: this.lounge.ok ? '' : this.lounge.err, vol: this.vol == null ? null : this.vol }; }
   publish() {
     if (!this.restored || !this.mq.connected) return;
     const st = this.state;
@@ -212,15 +212,28 @@ class Room {
         st.paused = !st.paused; break;
       case 'restart': if (st.now) this.lounge.cmd('seekTo', { newTime: 0 }).catch(() => {}); break;
       case 'clear': st.queue = []; break;
+      case 'vol': this.stepVol(+c.d || 0); return;
     }
     this.publish();
+  }
+  // ปรับเสียงทีละขั้น โดยตั้งจากระดับเสียงจริงที่ทีวีบอกมา
+  async stepVol(d) {
+    d = Math.max(-25, Math.min(25, Math.round(d)));
+    if (!d) return;
+    if (this.vol == null) { await this.lounge.cmd('getVolume').catch(() => {}); await sleep(1500); }
+    if (this.vol == null) { log('vol unknown', this.id); return; }
+    const v = Math.max(0, Math.min(100, this.vol + d));
+    this.vol = v;
+    this.publish();
+    await this.lounge.cmd('setVolume', { volume: v }).catch(e => log('vol err', e.message));
   }
   onTv(name, a) {
     if (name === '__dropped') { this.publish(); return; }
     // เพิ่งต่อทีวีได้ (หรือต่อใหม่) และมีเพลงค้างอยู่ -> สั่งเล่นเพลงนั้น
-    if (name === '__bound') { this.publish(); if (this.state.now && this.seenVid !== this.state.now.v) this.play(this.state.now.v); return; }
+    if (name === '__bound') { this.lounge.cmd('getVolume').catch(() => {}); this.publish(); if (this.state.now && this.seenVid !== this.state.now.v) this.play(this.state.now.v); return; }
     if (name !== 'loungeStatus') log('tv', this.id, name, JSON.stringify(a).slice(0, 160));
     const st = this.state;
+    if (name === 'onVolumeChanged' && a.volume != null && !isNaN(+a.volume)) { this.vol = +a.volume; this.publish(); return; }
     if (name === 'onStateChange' || name === 'nowPlaying') {
       const s = String(a.state);
       if (name === 'nowPlaying' && a.videoId) {
@@ -249,6 +262,37 @@ function openRoom(id, screenId, tvName) {
   return (rooms[id] = new Room(id, screenId, tvName));
 }
 
+// ---------- ค้นเพลง: ถาม YouTube จากตัวกลาง (เร็วกว่าเซิร์ฟเวอร์ฟรีของคนอื่น) ----------
+const YT_WEB = process.env.YT_WEB || 'https://www.youtube.com';
+const searchCache = new Map();
+const txt = t => t ? (t.simpleText || (t.runs || []).map(r => r.text).join('')) : '';
+const durSec = s => { if (!s) return 0; return s.split(':').reduce((a, x) => a * 60 + (+x || 0), 0); };
+function findVideos(o, out) {
+  if (!o || typeof o !== 'object' || out.length >= 20) return;
+  if (Array.isArray(o)) { for (const x of o) findVideos(x, out); return; }
+  if (o.videoRenderer && o.videoRenderer.videoId) { out.push(o.videoRenderer); return; }
+  for (const k in o) findVideos(o[k], out);
+}
+async function ytSearch(q) {
+  const key = q.toLowerCase();
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.items;
+  const r = await fetch(YT_WEB + '/youtubei/v1/search?prettyPrint=false', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept-Language': 'th,en;q=0.8' },
+    body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20241201.00.00', hl: 'th', gl: 'TH' } }, query: q, params: 'EgIQAQ%3D%3D' }),
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!r.ok) throw new Error('YouTube ตอบ HTTP ' + r.status);
+  const raw = [];
+  findVideos(await r.json(), raw);
+  const items = raw.map(v => ({ v: v.videoId, title: txt(v.title), ch: txt(v.ownerText || v.longBylineText), dur: durSec(txt(v.lengthText)) }))
+    .filter(x => /^[\w-]{11}$/.test(x.v) && x.title);
+  searchCache.set(key, { at: Date.now(), items });
+  if (searchCache.size > 300) searchCache.delete(searchCache.keys().next().value);
+  return items;
+}
+
 const okId = s => typeof s === 'string' && /^[a-z0-9]{4,20}$/i.test(s);
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
@@ -272,6 +316,14 @@ http.createServer(async (req, res) => {
       if (!r && /^[\w-]{6,200}$/.test(s)) r = openRoom(room, s, u.searchParams.get('n') || '');
       if (r) r.lastPing = Date.now();
       return send(200, { ok: true, room: !!r, tv: r ? r.info() : null });
+    }
+    if (u.pathname === '/search') {
+      const q = (u.searchParams.get('q') || '').trim().slice(0, 120);
+      if (!q) return send(400, { ok: false, err: 'ไม่มีคำค้น' });
+      const t0 = Date.now();
+      const items = await ytSearch(q);
+      log('search', JSON.stringify(q), items.length, (Date.now() - t0) + 'ms');
+      return send(200, { ok: true, items });
     }
     send(200, { ok: true, app: 'karaoke-tv-relay', rooms: Object.keys(rooms).length });
   } catch (e) {
