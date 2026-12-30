@@ -84,6 +84,7 @@ button:active{opacity:.7}
       <button class="pri" id="bGo">ค้นหา</button>
     </div>
     <label class="check" id="karaWrap"><input type="checkbox" id="kara" checked> เติมคำว่า "คาราโอเกะ" ตอนค้น</label>
+    <label class="check" id="noaiWrap"><input type="checkbox" id="noai" checked> ซ่อนเพลง AI</label>
     <div id="howto" class="muted hide" style="margin-top:8px"></div>
     <div id="results"></div>
   </div>
@@ -264,22 +265,46 @@ function findSongs(q){
     setTimeout(usePiped,3000);
   });
 }
+// ---------- ซ่อนเพลง AI (ดูจากชื่อเพลงและชื่อช่อง) ----------
+var AI_RE=[
+  /\bAI\b/,                                   // AI ตัวใหญ่เป็นคำเดี่ยว (ไม่โดน Thai, Aimer, Daisy)
+  /\bA\.I\./i,
+  /\bai[\s\-_]*(music|muzic|cover|song|version|generated|voice|ร้อง)/i,
+  /(cover|by|made with|generated|เสียง|ร้องโดย|เพลง)[\s\-_]*ai\b/i,
+  /เอไอ|ปัญญาประดิษฐ์|\bsuno\b|\budio\b/i
+];
+function isAI(r){
+  var t=(r.title||'')+' | '+(r.ch||'');
+  if(/\bai se eu\b/i.test(t))return false;    // เพลง Ai Se Eu Te Pego
+  for(var i=0;i<AI_RE.length;i++)if(AI_RE[i].test(t))return true;
+  return false;
+}
+var lastList=[];
+try{if(localStorage.getItem('k_noai')==='0')$('noai').checked=false}catch(e){}
+$('noai').onchange=function(){try{localStorage.setItem('k_noai',$('noai').checked?'1':'0')}catch(e){}showResults()};
+function showResults(){
+  var hide=$('noai').checked,list=[],nHid=0,i;
+  for(i=0;i<lastList.length;i++){if(hide&&isAI(lastList[i]))nHid++;else list.push(lastList[i])}
+  results=list.slice(0,15);
+  var note=nHid?'<p class="muted" id="aiNote">ซ่อนเพลง AI ไว้ '+nHid+' เพลง · <a href="#" id="aiShow" style="color:#ffd36b">แสดงทั้งหมด</a></p>':'';
+  if(!lastList.length){$('results').innerHTML='<p class="muted">ไม่เจอเพลง ลองคำอื่นนะครับ</p>';return}
+  if(!results.length){$('results').innerHTML=note+'<p class="muted">ไม่เจอเพลง ลองคำอื่นนะครับ</p>';return}
+  $('results').innerHTML=note+results.map(function(r,i){
+    return '<div class="item"><img src="'+thumb(r.v)+'" loading="lazy"><div class="info"><div class="t">'+esc(r.title)+'</div><div class="s">'+esc(r.ch)+(r.dur?' · '+fmtDur(r.dur):'')+'</div></div><div class="btns"><button class="pri" data-r="'+i+'">+ คิว</button></div></div>';
+  }).join('');
+}
 function search(q){
   var my=++searchSeq;
   $('results').innerHTML='<p class="muted">กำลังค้น...</p>';
   findSongs(q).then(function(list){
     if(my!==searchSeq)return;
-    results=list.slice(0,15);
-    if(!results.length){$('results').innerHTML='<p class="muted">ไม่เจอเพลง ลองคำอื่นนะครับ</p>';return}
-    $('results').innerHTML=results.map(function(r,i){
-      return '<div class="item"><img src="'+thumb(r.v)+'" loading="lazy"><div class="info"><div class="t">'+esc(r.title)+'</div><div class="s">'+esc(r.ch)+(r.dur?' · '+fmtDur(r.dur):'')+'</div></div><div class="btns"><button class="pri" data-r="'+i+'">+ คิว</button></div></div>';
-    }).join('');
+    lastList=list;showResults();
   }).catch(function(){
     if(my!==searchSeq)return;
     $('results').innerHTML='<p class="muted">ตัวค้นเพลงฟรีไม่ตอบตอนนี้ — <a href="https://www.youtube.com/results?search_query='+encodeURIComponent(q)+'" target="_blank" style="color:#ffd36b">เปิดค้นใน YouTube</a> แล้วคัดลอกลิงก์มาวางแทนได้ครับ</p>';
   });
 }
-$('results').onclick=function(e){var b=e.target.closest('button');if(!b)return;var r=results[+b.getAttribute('data-r')];if(r)add(r.v,r.title,r.dur)};
+$('results').onclick=function(e){if(e.target.id==='aiShow'){e.preventDefault();$('noai').checked=false;$('noai').onchange();return}var b=e.target.closest('button');if(!b)return;var r=results[+b.getAttribute('data-r')];if(r)add(r.v,r.title,r.dur)};
 
 // ---------- ปุ่มควบคุม ----------
 $('bQr').onclick=function(){send({type:'qr'})};
