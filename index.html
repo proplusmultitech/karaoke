@@ -298,6 +298,12 @@ function handle(c){
       if(state.paused){player.playVideo();state.paused=false}else{player.pauseVideo();state.paused=true}
       break;
     case 'restart': if(player&&state.now){player.seekTo(0,true);player.playVideo()} break;
+    case 'fwd': if(player&&player.seekTo&&state.now){
+        var now=Date.now(),base=(window.__skPend!=null&&now-window.__skAt<1500)?window.__skPend:(player.getCurrentTime()||0);
+        var du=player.getDuration?player.getDuration():0,tg=base+Math.max(1,Math.min(60,+c.s||10));
+        if(du>0)tg=Math.min(tg,du-5);
+        if(tg>base){player.seekTo(tg,true);window.__skPend=tg;window.__skAt=now;toast('⏩ เลื่อนไป '+Math.floor(tg/60)+':'+('0'+Math.floor(tg%60)).slice(-2))}
+      } break;
     case 'vol': if(player&&player.setVolume){var cv=player.getVolume(),nv=Math.max(0,Math.min(100,cv+Math.max(-25,Math.min(25,+c.d||0))));player.unMute();player.setVolume(nv);toast('🔊 เสียง '+nv)} break;
     case 'clear': state.queue=[]; break;
     case 'ping': break;

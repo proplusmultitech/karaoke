@@ -28,6 +28,7 @@ button:active{opacity:.7}
 #now .t{font-weight:700;line-height:1.3}
 #now .s{color:#ffd36b;font-size:14px}
 .ctl{display:flex;gap:8px;margin-top:10px}.ctl button{flex:1}
+.fwd{background:#1f6f8b!important;color:#fff!important;font-size:18px;padding:14px 6px}
 .ctl.vol button{font-size:18px;padding:14px 6px}#volv{flex:0 0 74px;align-self:center;text-align:center;font-weight:700;color:#ffd36b}
 .item{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #2b2550}
 .item:last-child{border:0}
@@ -69,6 +70,9 @@ button:active{opacity:.7}
       <button id="bRestart">↺ ร้องใหม่</button>
       <button id="bSkip" class="pri">⏭ ข้าม</button>
       <button id="bQr">🔳 QR ใหญ่บนทีวี</button>
+    </div>
+    <div class="ctl">
+      <button id="bFwd" class="fwd">⏩ ข้ามอินโทร +10 วิ</button>
     </div>
     <div class="ctl vol">
       <button id="bVolDn">🔉 ลดเสียง</button>
@@ -121,7 +125,9 @@ function wake(){if(!appMode)return;var x=new XMLHttpRequest();
   x.open('GET',RELAY+'/ping?room='+encodeURIComponent(room)+'&s='+encodeURIComponent(S)+'&n='+encodeURIComponent(TVN),true);
   x.onload=function(){relayMsg='ตัวกลางตื่นแล้ว';pd()};x.onerror=function(){relayMsg='ปลุกตัวกลางไม่สำเร็จ';pd()};
   relayMsg=relayMsg||'กำลังปลุกตัวกลาง';pd();x.send()}
-if(appMode){wake();setInterval(wake,4*60*1000);$('bQr').classList.add('hide')}
+if(appMode){wake();setInterval(wake,4*60*1000);$('bQr').classList.add('hide');
+  // ตัวกลางหลุด (เช่นเพิ่งรีสตาร์ท) -> ปลุกซ้ำทุก 10 วิ จนกลับมา
+  setInterval(function(){if(tvOnline===false)wake()},10000)}
 
 // ชื่อคนขอ (ไม่บังคับ) จำไว้ในมือถือ
 $('name').value=localStorage.getItem('k_name')||'';
@@ -141,7 +147,7 @@ client.on('close',function(){connected=false;updConn()});
 client.on('offline',function(){connected=false;updConn()});
 client.on('message',function(t,m,p){
   var s=m.toString();
-  if(t===TOP+'tv'){var was=tvOnline;tvOnline=s==='1';if(tvOnline&&was!==true)resendAdds();updConn();return}
+  if(t===TOP+'tv'){var was=tvOnline;tvOnline=s==='1';if(!tvOnline&&appMode)wake();if(tvOnline&&was!==true)resendAdds();updConn();return}
   try{state=JSON.parse(s)}catch(e){return}
   lastState=hms()+(p&&p.retain?' (ค่าเก่าที่ค้าง)':' (สด)');pd();
   // ข้อความสด (ไม่ใช่ค่าที่ค้างไว้) แปลว่าทีวีเปิดอยู่จริงตอนนี้
@@ -314,6 +320,9 @@ $('bSkip').onclick=function(){if(state.now&&confirm('ข้ามเพลงน
 $('bPause').onclick=function(){send({type:'pause'})};
 $('bRestart').onclick=function(){send({type:'restart'})};
 $('bVolUp').onclick=function(){send({type:'vol',d:5})};
+var fwdN=0,fwdT;
+$('bFwd').onclick=function(){if(!state.now){toast('ยังไม่มีเพลงที่กำลังเล่น');return}
+  if(send({type:'fwd',s:10})){fwdN+=10;toast('⏩ เลื่อนไปข้างหน้า +'+fwdN+' วิ');clearTimeout(fwdT);fwdT=setTimeout(function(){fwdN=0},1500)}};
 $('bVolDn').onclick=function(){send({type:'vol',d:-5})};
 $('queue').onclick=function(e){
   var b=e.target.closest('button');if(!b)return;
