@@ -178,6 +178,7 @@ class Room {
   }
   play(v) {
     this.setAt = Date.now(); this.lastVid = v;
+    this.ct = 0; this.ctAt = Date.now(); this.dur = 0; this.playing = false; this.seekPend = null;
     return this.lounge.cmd('setPlaylist', { videoId: v }).catch(e => { this.lastErr = e.message; log('play err', e.message); });
   }
   playNext() {
@@ -213,8 +214,28 @@ class Room {
       case 'restart': if (st.now) this.lounge.cmd('seekTo', { newTime: 0 }).catch(() => {}); break;
       case 'clear': st.queue = []; break;
       case 'vol': this.stepVol(+c.d || 0); return;
+      case 'fwd': this.fwd(+c.s || 10); return;
     }
     this.publish();
+  }
+  // เลื่อนเพลงไปข้างหน้า (ข้ามอินโทร) กดรัวได้ รวมเป็นครั้งเดียว ไม่เลยจนจบเพลง
+  async fwd(sec) {
+    sec = Math.max(1, Math.min(60, Math.round(sec)));
+    if (!this.state.now) return;
+    if (this.seekPend == null && !this.ctAt) { await this.lounge.cmd('getNowPlaying').catch(() => {}); await sleep(1200); }
+    const est = this.ct + (this.playing ? (Date.now() - this.ctAt) / 1000 : 0);
+    const base = this.seekPend != null ? this.seekPend : (est || 0);
+    let t = base + sec;
+    if (this.dur > 0) t = Math.min(t, this.dur - 5);
+    if (t <= base) return;
+    this.seekPend = t;
+    clearTimeout(this.seekT);
+    this.seekT = setTimeout(() => {
+      const x = Math.round(this.seekPend); this.seekPend = null;
+      this.ct = x; this.ctAt = Date.now();
+      log('seek', this.id, x, 'dur', this.dur);
+      this.lounge.cmd('seekTo', { newTime: String(x) }).catch(e => log('seek err', e.message));
+    }, 500);
   }
   // ปรับเสียงทีละขั้น โดยตั้งจากระดับเสียงจริงที่ทีวีบอกมา
   async stepVol(d) {
@@ -230,12 +251,23 @@ class Room {
   onTv(name, a) {
     if (name === '__dropped') { this.publish(); return; }
     // เพิ่งต่อทีวีได้ (หรือต่อใหม่) และมีเพลงค้างอยู่ -> สั่งเล่นเพลงนั้น
-    if (name === '__bound') { this.lounge.cmd('getVolume').catch(() => {}); this.publish(); if (this.state.now && this.seenVid !== this.state.now.v) this.play(this.state.now.v); return; }
+    if (name === '__bound') {
+      this.lounge.cmd('getVolume').catch(() => {});
+      this.lounge.cmd('getNowPlaying').catch(() => {});
+      this.publish();
+      // รอทีวีบอกก่อนว่ากำลังเล่นอะไร (ตัวกลางเพิ่งรีสตาร์ท ทีวีอาจเล่นเพลงเดิมอยู่แล้ว) จะได้ไม่ตัดเพลงกลางคัน
+      clearTimeout(this.bindT);
+      this.bindT = setTimeout(() => { if (this.state.now && this.seenVid !== this.state.now.v) this.play(this.state.now.v); }, 5000);
+      return;
+    }
     if (name !== 'loungeStatus') log('tv', this.id, name, JSON.stringify(a).slice(0, 160));
     const st = this.state;
     if (name === 'onVolumeChanged' && a.volume != null && !isNaN(+a.volume)) { this.vol = +a.volume; this.publish(); return; }
     if (name === 'onStateChange' || name === 'nowPlaying') {
       const s = String(a.state);
+      if (a.currentTime != null && !isNaN(+a.currentTime) && (name === 'onStateChange' || a.videoId)) { this.ct = +a.currentTime; this.ctAt = Date.now(); }
+      if (+a.duration > 0) this.dur = +a.duration;
+      if (a.state != null) this.playing = s === '1';
       if (name === 'nowPlaying' && a.videoId) {
         this.seenVid = a.videoId;
         // ทีวีเล่นคลิปอื่นต่อเอง (เพลงของเราจบแล้ว) -> ไปเพลงถัดไปในคิว
