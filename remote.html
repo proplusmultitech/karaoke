@@ -275,7 +275,7 @@ var AI_RE=[
 ];
 function isAI(r){
   var t=r.title||'',c=r.ch||'',i;
-  if(/\bai se eu\b/i.test(t))return false;    // เพลง Ai Se Eu Te Pego
+  if(/\bai\s+se\b/i.test(t))return false;    // เพลง Ai Se (Eu) Te Pego
   for(i=0;i<AI_RE.length;i++)if(AI_RE[i].test(t))return true;
   // ชื่อช่อง: ดูเฉพาะคำที่บอกชัดว่าเป็น AI (ช่องอย่าง "AI BAO KAROK" ไม่โดน)
   for(i=1;i<AI_RE.length;i++)if(AI_RE[i].test(c))return true;
