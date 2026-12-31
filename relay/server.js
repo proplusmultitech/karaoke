@@ -306,7 +306,7 @@ function findVideos(o, out) {
   for (const k in o) findVideos(o[k], out);
 }
 async function ytSearch(q) {
-  const key = q.toLowerCase();
+  const key = 'v2|' + q.toLowerCase();
   const hit = searchCache.get(key);
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.items;
   const r = await fetch(YT_WEB + '/youtubei/v1/search?prettyPrint=false', {
@@ -318,7 +318,9 @@ async function ytSearch(q) {
   if (!r.ok) throw new Error('YouTube ตอบ HTTP ' + r.status);
   const raw = [];
   findVideos(await r.json(), raw);
-  const items = raw.map(v => ({ v: v.videoId, title: txt(v.title), ch: txt(v.ownerText || v.longBylineText), dur: durSec(txt(v.lengthText)) }))
+  // ver: 'a' = ช่องศิลปินที่ YouTube ยืนยัน, 'v' = ช่องที่ YouTube ยืนยัน (เครื่องหมายถูก)
+  const badge = v => { const st = JSON.stringify(v.ownerBadges || []); return /VERIFIED_ARTIST/.test(st) ? 'a' : /BADGE_STYLE_TYPE_VERIFIED/.test(st) ? 'v' : ''; };
+  const items = raw.map(v => ({ v: v.videoId, title: txt(v.title), ch: txt(v.ownerText || v.longBylineText), dur: durSec(txt(v.lengthText)), ver: badge(v) }))
     .filter(x => /^[\w-]{11}$/.test(x.v) && x.title);
   searchCache.set(key, { at: Date.now(), items });
   if (searchCache.size > 300) searchCache.delete(searchCache.keys().next().value);
