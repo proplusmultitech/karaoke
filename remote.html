@@ -46,6 +46,7 @@ button:active{opacity:.7}
 #results .item .s{font-size:14px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #results .add{margin-top:8px;font-size:16px;padding:9px 18px}
 #results p.muted{font-size:15px}
+#results .ver{color:#7CFC9A}
 @media (min-width:700px){#results .item img{width:160px;height:90px}#results .item .t{font-size:19px}#results .item .s{font-size:15px}}
 .muted{color:#8a83b3;font-size:13px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#ffd36b;color:#000;padding:10px 18px;border-radius:24px;font-weight:700;opacity:0;transition:opacity .3s;max-width:90%;text-align:center;z-index:9}
@@ -245,7 +246,7 @@ function searchKey(q){
 }
 function pipedItems(j){
   return (j.items||[]).filter(function(it){return it.url&&it.type==='stream'}).map(function(it){
-    var m=it.url.match(/v=([A-Za-z0-9_-]{11})/);return m?{v:m[1],title:it.title,ch:it.uploaderName||'',dur:it.duration}:null}).filter(Boolean);
+    var m=it.url.match(/v=([A-Za-z0-9_-]{11})/);return m?{v:m[1],title:it.title,ch:it.uploaderName||'',dur:it.duration,ver:it.uploaderVerified?'v':''}:null}).filter(Boolean);
 }
 // ตัวสำรอง: ถามเซิร์ฟเวอร์ฟรีทุกตัวพร้อมกัน เอาตัวแรกที่ได้ผล
 function searchPiped(q){
@@ -298,15 +299,26 @@ function isAI(r){
 var lastList=[];
 try{if(localStorage.getItem('k_noai')==='0')$('noai').checked=false}catch(e){}
 $('noai').onchange=function(){try{localStorage.setItem('k_noai',$('noai').checked?'1':'0')}catch(e){}showResults()};
+// เรียงผล: ช่องที่ YouTube ยืนยัน (ช่องศิลปิน/ค่ายจริง) ขึ้นก่อน, คำว่า official, เวอร์ชันคาราโอเกะ; คลิป cover จากช่องที่ไม่ยืนยันลงท้าย
+function rankScore(r){
+  var t=(r.title||'')+' '+(r.ch||''),sc=0;
+  if(r.ver==='a')sc+=4;else if(r.ver==='v')sc+=3;
+  if(/official|ออฟฟิเชียล/i.test(t))sc+=1;
+  if($('kara').checked&&/karaoke|คาราโอเกะ|คาราโอเกะ|instrumental/i.test(r.title||''))sc+=3;
+  if(!r.ver&&/\bcover\b|โคฟเวอร์|คัฟเวอร์/i.test(r.title||''))sc-=2;
+  return sc;
+}
 function showResults(){
   var hide=$('noai').checked,list=[],nHid=0,i;
   for(i=0;i<lastList.length;i++){if(hide&&isAI(lastList[i]))nHid++;else list.push(lastList[i])}
+  for(i=0;i<list.length;i++){list[i]._o=i;list[i]._s=rankScore(list[i])}
+  list.sort(function(a,b){return b._s-a._s||a._o-b._o});
   results=list.slice(0,15);
   var note=nHid?'<p class="muted" id="aiNote">ซ่อนเพลง AI ไว้ '+nHid+' เพลง · <a href="#" id="aiShow" style="color:#ffd36b">แสดงทั้งหมด</a></p>':'';
   if(!lastList.length){$('results').innerHTML='<p class="muted">ไม่เจอเพลง ลองคำอื่นนะครับ</p>';return}
   if(!results.length){$('results').innerHTML=note+'<p class="muted">ไม่เจอเพลง ลองคำอื่นนะครับ</p>';return}
   $('results').innerHTML=note+results.map(function(r,i){
-    return '<div class="item"><img src="'+thumb(r.v)+'" loading="lazy"><div class="info"><div class="t">'+esc(r.title)+'</div><div class="s">'+esc(r.ch)+(r.dur?' · '+fmtDur(r.dur):'')+'</div><button class="pri add" data-r="'+i+'">+ เข้าคิว</button></div></div>';
+    return '<div class="item"><img src="'+thumb(r.v)+'" loading="lazy"><div class="info"><div class="t">'+esc(r.title)+'</div><div class="s">'+(r.ver?'<b class="ver">✔</b> ':'')+esc(r.ch)+(r.dur?' · '+fmtDur(r.dur):'')+'</div><button class="pri add" data-r="'+i+'">+ เข้าคิว</button></div></div>';
   }).join('');
 }
 function search(q){
