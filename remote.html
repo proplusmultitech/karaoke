@@ -225,6 +225,7 @@ function go(){
     getTitle(v,function(t){$('bGo').disabled=false;add(v,t);$('q').value='';setGoLabel()});
     return;
   }
+  lastQ=text;
   search(text+($('kara').checked?' คาราโอเกะ':''));
 }
 $('bGo').onclick=go;
@@ -300,11 +301,23 @@ var lastList=[];
 try{if(localStorage.getItem('k_noai')==='0')$('noai').checked=false}catch(e){}
 $('noai').onchange=function(){try{localStorage.setItem('k_noai',$('noai').checked?'1':'0')}catch(e){}showResults()};
 // เรียงผล: ช่องที่ YouTube ยืนยัน (ช่องศิลปิน/ค่ายจริง) ขึ้นก่อน, คำว่า official, เวอร์ชันคาราโอเกะ; คลิป cover จากช่องที่ไม่ยืนยันลงท้าย
+var lastQ='';
+function normT(x){return String(x||'').toLowerCase().replace(/[\s\-_.,:;!?'"()\[\]{}|/\\【】「」『』~*#@&+]/g,'')}
+// ชื่อเพลงตรงกับคำที่ค้นไหม (กันเพลงอื่นของช่องดังแซงขึ้นมา)
+function relevant(r){
+  var qn=normT(lastQ);if(!qn)return true;
+  var tn=normT((r.title||'')+' '+(r.ch||''));
+  if(tn.indexOf(qn)>=0)return true;
+  var w=String(lastQ).toLowerCase().split(/\s+/).filter(function(x){return normT(x).length>=2}),hit=0,i;
+  if(w.length>1){for(i=0;i<w.length;i++)if(tn.indexOf(normT(w[i]))>=0)hit++;return hit>=Math.ceil(w.length/2)}
+  return tn.indexOf(qn.slice(0,Math.max(3,Math.ceil(qn.length*0.6))))>=0;
+}
 function rankScore(r){
   var t=(r.title||'')+' '+(r.ch||''),sc=0;
+  if(relevant(r))sc+=6;
   if(r.ver==='a')sc+=4;else if(r.ver==='v')sc+=3;
   if(/official|ออฟฟิเชียล/i.test(t))sc+=1;
-  if($('kara').checked&&/karaoke|คาราโอเกะ|คาราโอเกะ|instrumental/i.test(r.title||''))sc+=3;
+  if($('kara').checked&&/karaoke|คาราโอเกะ|คาราโอเกะ|instrumental/i.test(r.title||''))sc+=6;
   if(!r.ver&&/\bcover\b|โคฟเวอร์|คัฟเวอร์/i.test(r.title||''))sc-=2;
   return sc;
 }
