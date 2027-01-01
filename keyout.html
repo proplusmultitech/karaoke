@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><title>ตัวปรับคีย์คาราโอเกะ</title>
+<style>body{margin:0;background:#1b1240;color:#fff;font-family:"Sarabun","Noto Sans Thai",Tahoma,sans-serif;text-align:center;padding:14px}
+#k{font-size:40px;font-weight:700;color:#ffd36b;margin:6px 0}p{margin:6px 0;font-size:14px;color:#ddd}
+button{font-size:18px;padding:10px 18px;border:0;border-radius:10px;background:#ffd36b;font-weight:700;cursor:pointer}</style></head>
+<body>
+<div>🎚 ตัวปรับคีย์</div>
+<div id="k">คีย์ 0</div>
+<p id="msg">กำลังเตรียมเสียง...</p>
+<p>เปิดหน้าต่างนี้ค้างไว้ (ย่อได้) ถ้าปิด เสียงจะกลับเป็นคีย์เดิม</p>
+<button id="go" style="display:none">▶ กดเพื่อเปิดเสียง</button>
+<script>
+// ตัวเลื่อนคีย์: หน่วงเสียงสองหัวอ่านสลับกัน (เหมือนเครื่องคาราโอเกะ) หน่วงราว 40 มิลลิวินาที
+var WORKLET = [
+"class P extends AudioWorkletProcessor{",
+" static get parameterDescriptors(){return[{name:'ratio',defaultValue:1,minValue:0.5,maxValue:2}]}",
+" constructor(){super();this.size=Math.round(sampleRate*0.08);this.len=this.size*2+8;this.buf=[new Float32Array(this.len),new Float32Array(this.len)];this.w=0;this.p=0}",
+" rd(b,d){var x=this.w-1-d;while(x<0)x+=this.len;var i=Math.floor(x),f=x-i,j=i+1;if(j>=this.len)j=0;return b[i]*(1-f)+b[j]*f}",
+" process(ins,outs,params){var inp=ins[0],out=outs[0];if(!out||!out.length)return true;var n=out[0].length,r=params.ratio[0],S=this.size,dp=(1-r)/S;",
+"  for(var s=0;s<n;s++){for(var c=0;c<2;c++){var src=inp&&inp.length?inp[Math.min(c,inp.length-1)]:null;this.buf[c][this.w]=src?src[s]:0}",
+"   this.w++;if(this.w>=this.len)this.w=0;",
+"   if(r===1){for(var c=0;c<out.length;c++)out[c][s]=this.buf[Math.min(c,1)][(this.w-1+this.len)%this.len];continue}",
+"   this.p+=dp;if(this.p>=1)this.p-=1;if(this.p<0)this.p+=1;var p2=this.p+0.5;if(p2>=1)p2-=1;",
+"   var g1=Math.sin(Math.PI*this.p),g2=Math.sin(Math.PI*p2);",
+"   for(var c=0;c<out.length;c++){var b=this.buf[Math.min(c,1)];out[c][s]=this.rd(b,this.p*S)*g1+this.rd(b,p2*S)*g2}}",
+"  return true}}",
+"registerProcessor('pitch',P);"].join('\n');
+var ctx=null,node=null,semi=0;
+function fmt(k){return 'คีย์ '+(k>0?'+':'')+k}
+function setRatio(){if(node)node.parameters.get('ratio').setValueAtTime(Math.pow(2,semi/12),ctx.currentTime)}
+window.kSet=function(k){semi=k;document.getElementById('k').textContent=fmt(k);setRatio()};
+window.kStart=function(stream,k){
+  semi=k||0;document.getElementById('k').textContent=fmt(semi);
+  ctx=new AudioContext({latencyHint:'interactive'});
+  var url=URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'}));
+  return ctx.audioWorklet.addModule(url).then(function(){
+    var src=ctx.createMediaStreamSource(stream);
+    node=new AudioWorkletNode(ctx,'pitch',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]});
+    setRatio();src.connect(node);node.connect(ctx.destination);
+    window.kStream=stream;
+    return ctx.resume();
+  }).then(function(){chk()});
+};
+function chk(){var m=document.getElementById('msg'),g=document.getElementById('go');
+  if(ctx&&ctx.state==='running'){m.textContent='เสียงผ่านตัวปรับคีย์อยู่';g.style.display='none'}
+  else{m.textContent='เบราว์เซอร์ยังไม่ให้เล่นเสียง';g.style.display='inline-block'}}
+document.getElementById('go').onclick=function(){if(ctx)ctx.resume().then(chk)};
+window.kReady=true;
+</script>
+</body></html>

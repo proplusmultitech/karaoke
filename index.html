@@ -81,6 +81,7 @@ html,body{margin:0;height:100%;background:#0b0b14;color:#fff;font-family:"Sarabu
     <div id="conn">กำลังเชื่อมต่อ...</div>
     <div id="diag" style="font-size:1.5vh;color:#fc6;margin-top:.5vh">YouTube: กำลังโหลด...</div>
     <div id="diag2" style="font-size:1.5vh;color:#888;margin-top:.3vh"></div>
+    <button id="keyBtn" style="display:none;margin-top:1vh;font-size:1.8vh;padding:.8vh 1vw;border:0;border-radius:8px;background:#3d3566;color:#fff;cursor:pointer">🎚 เปิดปรับคีย์ (คอม)</button>
   </div>
 </div>
 <div id="start">
@@ -267,7 +268,7 @@ function setConn(ok){var el=$('conn');el.className=ok?'ok':'';el.textContent=ok?
 function publish(){
   save();render();
   var vol=null;try{if(player&&player.getVolume)vol=player.getVolume()}catch(e){}
-  if(client.connected)client.publish(TOP+'state',JSON.stringify({now:state.now,queue:state.queue,paused:state.paused,ts:Date.now(),vol:vol}),{retain:true,qos:1});
+  if(client.connected)client.publish(TOP+'state',JSON.stringify({now:state.now,queue:state.queue,paused:state.paused,ts:Date.now(),vol:vol,key:keyShift,keyOn:keyOn}),{retain:true,qos:1});
 }
 
 var seen={};
@@ -304,6 +305,11 @@ function handle(c){
         if(du>0)tg=Math.min(tg,du-5);
         if(tg>base){player.seekTo(tg,true);window.__skPend=tg;window.__skAt=now;toast('⏩ เลื่อนไป '+Math.floor(tg/60)+':'+('0'+Math.floor(tg%60)).slice(-2))}
       } break;
+    case 'key':
+      if(!keyOn){toast('🎚 ต้องกด "เปิดปรับคีย์" ที่หน้านี้บนคอมก่อน');break}
+      keyShift=c.set===0?0:Math.max(-6,Math.min(6,keyShift+(+c.d||0)));
+      try{if(keyWin&&keyWin.kSet)keyWin.kSet(keyShift)}catch(e){}
+      toast('🎚 คีย์ '+(keyShift>0?'+':'')+keyShift);break;
     case 'vol': if(player&&player.setVolume){var cv=player.getVolume(),nv=Math.max(0,Math.min(100,cv+Math.max(-25,Math.min(25,+c.d||0))));player.unMute();player.setVolume(nv);toast('🔊 เสียง '+nv)} break;
     case 'clear': state.queue=[]; break;
     case 'ping': break;
@@ -344,8 +350,44 @@ function useFallback(why){
   if(started&&state.now)loadNow();
 }
 
+// ---------- ปรับคีย์ (เฉพาะ Chrome บนคอม): จับเสียงแท็บนี้ แล้วเล่นผ่านหน้าต่างตัวปรับคีย์ ----------
+var keyShift=0,keyOn=false,keyWin=null,keyStream=null,keyPoll=null;
+function keyStop(){
+  keyOn=false;keyShift=0;clearInterval(keyPoll);
+  try{if(keyStream)keyStream.getTracks().forEach(function(t){t.stop()})}catch(e){}
+  keyStream=null;try{if(keyWin&&!keyWin.closed)keyWin.close()}catch(e){}keyWin=null;
+  $('keyBtn').textContent='🎚 เปิดปรับคีย์ (คอม)';publish();
+}
+(function(){
+  var md=navigator.mediaDevices,mobile=/iPhone|iPad|iPod|Android|Web0S|webOS|SMART-TV|Tizen/i.test(navigator.userAgent);
+  if(!md||!md.getDisplayMedia||mobile||!window.AudioWorkletNode)return;
+  $('keyBtn').style.display='block';
+  $('keyBtn').onclick=function(){
+    if(keyOn){keyStop();toast('ปิดปรับคีย์แล้ว');return}
+    keyWin=window.open('keyout.html','kkey','width=380,height=260');
+    if(!keyWin){toast('เบราว์เซอร์กันหน้าต่างใหม่ — อนุญาตป๊อปอัปแล้วกดอีกครั้ง');return}
+    md.getDisplayMedia({video:true,audio:{suppressLocalAudioPlayback:true,echoCancellation:false,noiseSuppression:false,autoGainControl:false},
+      preferCurrentTab:true,selfBrowserSurface:'include',surfaceSwitching:'exclude',systemAudio:'exclude'}).then(function(st){
+      var a=st.getAudioTracks();
+      st.getVideoTracks().forEach(function(t){t.stop()});
+      if(!a.length){keyStop();toast('ไม่ได้แชร์เสียง — กดใหม่ แล้วเลือกแท็บนี้และติ๊ก "แชร์เสียงแท็บ"');return}
+      keyStream=new MediaStream(a);
+      a[0].onended=function(){keyStop();toast('หยุดแชร์เสียงแล้ว คีย์กลับเป็นปกติ')};
+      var tries=0;
+      (function go(){
+        if(!keyWin||keyWin.closed){keyStop();return}
+        if(!keyWin.kReady){if(++tries<50)return setTimeout(go,100);keyStop();toast('เปิดตัวปรับคีย์ไม่สำเร็จ');return}
+        keyWin.kStart(keyStream,keyShift).then(function(){
+          keyOn=true;$('keyBtn').textContent='🎚 ปรับคีย์เปิดอยู่ (กดเพื่อปิด)';publish();toast('🎚 เปิดปรับคีย์แล้ว ปรับจากมือถือได้เลย');
+          keyPoll=setInterval(function(){if(!keyWin||keyWin.closed){keyStop();toast('ปิดหน้าต่างตัวปรับคีย์แล้ว เสียงกลับเป็นปกติ')}},1000);
+        },function(e){keyStop();toast('ตัวปรับคีย์ใช้ไม่ได้: '+(e&&e.message))});
+      })();
+    },function(){keyStop();toast('ยกเลิกการแชร์เสียง')});
+  };
+})();
 function playNext(){
   clearTimeout(fbTimer);
+  if(keyShift!==0){keyShift=0;try{if(keyWin&&keyWin.kSet)keyWin.kSet(0)}catch(e){}}
   state.now=state.queue.shift()||null;state.paused=false;
   publish();loadNow();
 }

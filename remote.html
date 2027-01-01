@@ -29,7 +29,7 @@ button:active{opacity:.7}
 #now .s{color:#ffd36b;font-size:14px}
 .ctl{display:flex;gap:8px;margin-top:10px}.ctl button{flex:1}
 .fwd{background:#1f6f8b!important;color:#fff!important;font-size:18px;padding:14px 6px}
-.ctl.vol button{font-size:18px;padding:14px 6px}#volv{flex:0 0 74px;align-self:center;text-align:center;font-weight:700;color:#ffd36b}
+.ctl.vol button{font-size:18px;padding:14px 6px}#volv,#keyv{flex:0 0 74px;align-self:center;text-align:center;font-weight:700;color:#ffd36b}
 .item{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #2b2550}
 .item:last-child{border:0}
 .item img{width:80px;height:45px;object-fit:cover;border-radius:6px;background:#000;flex:none}
@@ -82,6 +82,11 @@ button:active{opacity:.7}
     </div>
     <div class="ctl">
       <button id="bFwd" class="fwd">⏩ ข้ามอินโทร +10 วิ</button>
+    </div>
+    <div class="ctl vol" id="keyRow">
+      <button id="bKeyDn">♭ คีย์ลง</button>
+      <div id="keyv" title="แตะเพื่อกลับคีย์เดิม">คีย์ —</div>
+      <button id="bKeyUp">♯ คีย์ขึ้น</button>
     </div>
     <div class="ctl vol">
       <button id="bVolDn">🔉 ลดเสียง</button>
@@ -357,6 +362,11 @@ var fwdN=0,fwdT;
 $('bFwd').onclick=function(){if(!state.now){toast('ยังไม่มีเพลงที่กำลังเล่น');return}
   if(send({type:'fwd',s:10})){fwdN+=10;toast('⏩ เลื่อนไปข้างหน้า +'+fwdN+' วิ');clearTimeout(fwdT);fwdT=setTimeout(function(){fwdN=0},1500)}};
 $('bVolDn').onclick=function(){send({type:'vol',d:-5})};
+function keyCmd(o){if(!state.keyOn){toast('กด "เปิดปรับคีย์" ที่หน้าทีวีบนคอม (Chrome) ก่อน');return}send(o)}
+$('bKeyUp').onclick=function(){keyCmd({type:'key',d:1})};
+$('bKeyDn').onclick=function(){keyCmd({type:'key',d:-1})};
+$('keyv').onclick=function(){keyCmd({type:'key',set:0})};
+if(appMode)$('keyRow').classList.add('hide');
 $('queue').onclick=function(e){
   var b=e.target.closest('button');if(!b)return;
   var id=b.getAttribute('data-id'),a=b.getAttribute('data-a');
@@ -366,6 +376,7 @@ $('queue').onclick=function(e){
 };
 
 function render(){
+  var kk=state&&state.key,ko=state&&state.keyOn;$('keyv').textContent=ko?'คีย์ '+(kk>0?'+':'')+(kk||0):'คีย์ (คอม)';$('bKeyUp').style.opacity=$('bKeyDn').style.opacity=ko?1:0.5;
   var vv=state&&(state.relay&&state.relay.vol!=null?state.relay.vol:state.vol);$('volv').textContent='เสียง '+(vv!=null&&vv!==undefined?vv:'—');
   var n=state.now;
   $('now').innerHTML=n?'<img src="'+thumb(n.v)+'"><div><div class="t">'+esc(n.title||'กำลังโหลดชื่อเพลง...')+'</div>'+((n.singer||state.paused)?'<div class="s">'+(n.singer?'ขอโดย '+esc(n.singer):'')+(n.singer&&state.paused?' · ':'')+(state.paused?'พักอยู่':'')+'</div>':'')+'</div>':'<span class="muted">ยังไม่มีเพลง</span>';
