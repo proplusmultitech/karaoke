@@ -29,7 +29,7 @@ button:active{opacity:.7}
 #now .s{color:#ffd36b;font-size:14px}
 .ctl{display:flex;gap:8px;margin-top:10px}.ctl button{flex:1}
 .fwd{background:#1f6f8b!important;color:#fff!important;font-size:18px;padding:14px 6px}
-.ctl.vol button{font-size:18px;padding:14px 6px}#volv,#keyv{flex:0 0 74px;align-self:center;text-align:center;font-weight:700;color:#ffd36b}
+.ctl.vol button{font-size:18px;padding:14px 6px}#volv,#keyv,#tvvol{flex:0 0 74px;align-self:center;text-align:center;font-weight:700;color:#ffd36b}
 .item{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #2b2550}
 .item:last-child{border:0}
 .item img{width:80px;height:45px;object-fit:cover;border-radius:6px;background:#000;flex:none}
@@ -95,6 +95,20 @@ button:active{opacity:.7}
     </div>
   </div>
 
+  <div class="card hide" id="tvhwCard">
+    <div class="lbl">📺 ตัวเครื่องทีวี <span class="muted" id="tvhwSt"></span></div>
+    <div class="ctl vol">
+      <button id="bTvDn">🔉 เสียงทีวี −2</button>
+      <div id="tvvol">—</div>
+      <button id="bTvUp">🔊 เสียงทีวี +2</button>
+    </div>
+    <div class="ctl" id="tvInputs" style="flex-wrap:wrap"></div>
+    <div class="ctl">
+      <button id="bTvMute">🔇 ปิด/เปิดเสียงทีวี</button>
+      <button id="bTvOff" style="background:#7a2635;color:#fff">⏻ ปิดทีวี</button>
+    </div>
+  </div>
+
   <div class="card">
     <div class="lbl" id="searchLbl">ค้นเพลง</div>
     <div class="row">
@@ -156,11 +170,12 @@ $('q').oninput=setGoLabel;setGoLabel();
 // ---------- MQTT ----------
 var state={now:null,queue:[]},tvOnline=null,connected=false;
 var client=mqtt.connect(BROKER,{clientId:'ph-'+rand(8),keepalive:30,reconnectPeriod:3000});
-client.on('connect',function(){connected=true;setTimeout(function(){if(tvOnline===null){tvOnline=false;updConn()}},6000);client.subscribe([TOP+'state',TOP+'tv'],{qos:1});updConn();pd()});
+client.on('connect',function(){connected=true;setTimeout(function(){if(tvOnline===null){tvOnline=false;updConn()}},6000);client.subscribe([TOP+'state',TOP+'tv',TOP+'tvhw'],{qos:1});updConn();pd()});
 client.on('close',function(){connected=false;updConn()});
 client.on('offline',function(){connected=false;updConn()});
 client.on('message',function(t,m,p){
   var s=m.toString();
+  if(t===TOP+'tvhw'){try{tvhw=JSON.parse(s)}catch(e){return}if(p&&!p.retain&&tvhw.msg)toast('📺 '+tvhw.msg);renderTvhw();return}
   if(t===TOP+'tv'){var was=tvOnline;tvOnline=s==='1';if(!tvOnline&&appMode)wake();if(tvOnline&&was!==true)resendAdds();updConn();return}
   try{state=JSON.parse(s)}catch(e){return}
   lastState=hms()+(p&&p.retain?' (ค่าเก่าที่ค้าง)':' (สด)');pd();
@@ -193,6 +208,28 @@ function updConn(){
 var lastSend='-',lastState='-';
 function hms(){var d=new Date();function z(n){return(n<10?'0':'')+n}return z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds())}
 function pd(){var e=$('pdiag');if(e)e.textContent='ห้อง '+room+(relayMsg?' · '+relayMsg:'')+' · ส่งล่าสุด: '+lastSend+' · ทีวีอัปเดตล่าสุด: '+lastState}
+// ---------- ตัวเครื่องทีวี (ผ่านโปรแกรมบนคอมในบ้าน) ----------
+var tvhw=null,offArm=0;
+function tvhwFresh(){return tvhw&&tvhw.ts&&Date.now()-tvhw.ts<90000}
+function renderTvhw(){
+  var card=$('tvhwCard');if(!tvhwFresh()){card.classList.add('hide');return}
+  card.classList.remove('hide');var on=!!tvhw.on;
+  $('tvhwSt').textContent=on?'':'(ทีวีปิดอยู่ เปิดด้วยรีโมททีวี)';
+  $('tvvol').textContent=on&&typeof tvhw.vol==='number'?(tvhw.muted?'🔇 ':'')+tvhw.vol:'—';
+  var h='',ins=tvhw.inputs||[];for(var i=0;i<ins.length;i++){h+='<button data-in="'+esc(ins[i].id)+'"'+(tvhw.cur===ins[i].id?' class="pri"':'')+'>'+esc(ins[i].label)+'</button>'}
+  h+='<button data-in="__yt"'+(/youtube/.test(tvhw.cur||'')?' class="pri"':'')+'>▶ YouTube</button>';
+  $('tvInputs').innerHTML=h;
+  var bs=card.getElementsByTagName('button');for(var j=0;j<bs.length;j++)bs[j].disabled=!on;
+}
+function tvCmd(o){o.type='tvhw';send(o)}
+$('bTvUp').onclick=function(){tvCmd({a:'vol',d:2})};
+$('bTvDn').onclick=function(){tvCmd({a:'vol',d:-2})};
+$('bTvMute').onclick=function(){tvCmd({a:'mute'})};
+$('tvInputs').onclick=function(e){var b=e.target;if(!b||!b.getAttribute)return;var id=b.getAttribute('data-in');if(!id)return;if(id==='__yt')tvCmd({a:'youtube'});else tvCmd({a:'input',id:id})};
+$('bTvOff').onclick=function(){var b=$('bTvOff');
+  if(Date.now()-offArm>4000){offArm=Date.now();b.textContent='แตะอีกครั้งเพื่อปิดทีวี';setTimeout(function(){b.textContent='⏻ ปิดทีวี'},4000);return}
+  offArm=0;b.textContent='⏻ ปิดทีวี';tvCmd({a:'off'})};
+setInterval(renderTvhw,10000);
 function send(cmd){
   if(!connected){lastSend=cmd.type+' '+hms()+' ✗ ยังไม่เชื่อม';pd();toast('ยังเชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง');return false}
   cmd.cid=rand(10);if(cmd.type==='add')recentAdds.push({cmd:cmd,at:Date.now()});var lbl=cmd.type+' '+hms();lastSend=lbl+' กำลังส่ง';pd();
